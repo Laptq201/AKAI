@@ -1,0 +1,1307 @@
+# Project Knowledge Runtime
+> Thiết kế một lớp tri thức sống cho software project: evidence -> graph -> semantic wiki -> progressive resolution -> constrained LLM operations -> human-governed conflict resolution.
+## Mục tiêu
+Xây dựng một hệ thống quản lý tri thức dự án mà LLM đóng vai trò knowledge operator, không phải nơi sở hữu toàn bộ knowledge.
+Hệ thống liên tục quan sát Git, Jira, tài liệu và quyết định của developer; chuyển chúng thành một Project Knowledge Graph + human-readable Wiki có provenance rõ ràng.
+Nguyên tắc cốt lõi:
+- Project = SCOPE
+- Goal = WHY
+- WorkItem / Feature = WHAT
+- RFC / ADR = HOW WE DECIDED
+- PR / Commit / Code = HOW IT ACTUALLY EXISTS
+- Conflict = nơi các nguồn đáng tin cậy không đồng thuận
+- Human decision = authority cuối cùng khi ambiguity ảnh hưởng project truth
+---
+## 1. Mental model
+Không thiết kế knowledge như một cây hierarchy duy nhất.
+Có hai phần chính giao nhau tại WorkItem.
+### Intent graph
+```text
+PROJECT
+   |
+   | PURSUES
+   v
+ GOAL
+   |
+   | DELIVERED_BY / CONTRIBUTED_TO_BY
+   v
+WORK ITEM
+   |
+   +-- Feature
+   +-- Bug
+   +-- TechDebt
+   +-- Refactor
+   +-- Migration
+```
+Phần này trả lời:
+> Tại sao thứ này tồn tại và chúng ta muốn đạt điều gì?
+### Implementation graph
+```text
+WorkItem
+   |
+   +-- SPECIFIED_BY -----> RFC
+   |
+   +-- DECIDED_BY -------> ADR
+   |
+   +-- TRACKED_BY -------> Jira
+   |
+   +-- IMPLEMENTED_BY ---> Branch / PR
+                              |
+                           Commit
+                              |
+                           MODIFIES
+                              |
+                           CodeEntity
+                              |
+                     Class / Function / API
+```
+Phần này trả lời:
+> Ý định đó thực sự được hiện thực như thế nào?
+WorkItem là bridge giữa WHY và implementation.
+---
+## 2. Project node
+Project là root về scope, không phải parent bắt buộc của tất cả node.
+Ví dụ:
+```text
+Project: Payment Platform
+          |
+          +-- PURSUES --> Reduce payment failures
+          |
+          +-- OWNS -----> Payment Component
+          |
+          +-- RELEASES --> Release 2026.11
+```
+Project page nên là một map tổng quan, không phải gigantic document chứa toàn bộ knowledge.
+Ví dụ:
+```markdown
+---
+type: project
+id: payment-platform
+status: active
+---
+# Payment Platform
+## Objective
+Provide reliable payment processing.
+## Current Goals
+- [[reduce-payment-failures]]
+- [[reduce-payment-latency]]
+## Components
+- [[payment-service]]
+- [[payment-gateway]]
+## Active Work
+- [[payment-retry]]
+- [[gateway-failover]]
+## Releases
+- [[release-2026.11]]
+```
+---
+## 3. Ontology V1
+Giữ ontology nhỏ và ổn định ở giai đoạn đầu.
+### Node types
+1. Project
+2. Goal
+3. WorkItem
+   - Feature
+   - Bug
+   - TechDebt
+   - Refactor
+   - Migration
+   - Experiment
+   - Maintenance
+4. Component
+5. RFC
+6. ADR
+7. Branch
+8. PR
+9. Commit
+10. CodeEntity
+11. Conflict
+CodeEntity có thể có subtype:
+- File
+- Class
+- Function
+- Method
+- API
+- DB table
+- Config
+Không cho LLM tùy tiện tạo node type mới. Một khái niệm mới phải map vào ontology hoặc được đánh dấu unresolved.
+---
+## 4. Relation vocabulary
+Dùng closed vocabulary ở V1:
+```text
+Project  --PURSUES----------> Goal
+WorkItem --CONTRIBUTES_TO---> Goal
+WorkItem --DECOMPOSED_INTO--> WorkItem
+WorkItem --AFFECTS-----------> Component
+WorkItem --SPECIFIED_BY------> RFC
+WorkItem --DECIDED_BY--------> ADR
+WorkItem --TRACKED_BY--------> Jira/external issue
+WorkItem --IMPLEMENTED_BY----> Branch / PR
+Branch   --CONTAINS----------> Commit
+PR       --CONTAINS----------> Commit
+Commit   --MODIFIES----------> CodeEntity
+CodeEntity --PART_OF---------> Component
+CodeEntity --CALLS-----------> CodeEntity
+ --DEPENDS_ON---------------> 
+```
+Không ép graph vào một tree. Một Feature có thể đóng góp cho nhiều Goal; một PR có thể xử lý Feature A, Bug B và refactor Component C cùng lúc.
+---
+## 5. Ví dụ end-to-end
+```text
+                         Payment Retry
+                              |
+        +---------------------+--------------------+
+        |                     |                    |
+   CONTRIBUTES_TO        SPECIFIED_BY       IMPLEMENTED_BY
+        |                     |                    |
+        v                     v                    v
+Reliability Goal           RFC-013        feature/payment-retry
+                              |                    |
+                         RESULTED_IN            PR-381
+                              |                    |
+                              v                 Commit-a82f
+                           ADR-021                 |
+                                                   | MODIFIES
+                                      +------------+------------+
+                                      v                         v
+                              PaymentService              RetryPolicy
+                                      \                         /
+                                       \------ PART_OF --------/
+                                                |
+                                                v
+                                       Payment Component
+```
+Điều này cho phép traversal theo cả hai chiều.
+### Từ code lên intent
+```text
+RetryPolicy.execute()
+        ^
+    MODIFIED_BY
+        |
+   Commit-a82f
+        ^
+      PR-381
+        ^
+   IMPLEMENTS
+        |
+   Payment Retry
+        |
+   +----+----------------+
+   v                     v
+RFC-013                ADR-021
+```
+Có thể trả lời:
+> Method này tồn tại để làm gì và tại sao implementation lại như vậy?
+### Từ decision xuống code
+```text
+ADR-021
+   -> Payment Retry
+       -> PR-381
+           -> Commit-a82f
+               -> RetryPolicy
+                   -> execute()
+```
+Có thể trả lời:
+> Nếu thay đổi ADR này thì code nào có khả năng bị ảnh hưởng?
+---
+## 6. Ba knowledge layers
+### A. Evidence layer: Ground truth
+Nguồn thật:
+```text
+Git
+- branch
+- diff
+- commit
+- PR
+Jira / issue tracker
+Documents
+- RFC
+- ADR
+- design docs
+Meetings
+- transcript
+- decisions
+Human decisions
+```
+LLM không phải source of truth.
+### B. Structural memory: Graph
+Graph chứa facts và relationships:
+```text
+Feature -> PR
+Commit -> CodeEntity
+Feature -> RFC
+Feature -> Goal
+CodeEntity -> Component
+```
+Storage ban đầu có thể rất đơn giản:
+```text
+graph/
+  entities.tsv
+  relations.tsv
+  provenance.tsv
+```
+Ví dụ relations.tsv:
+```text
+source          relation          target
+payment-retry   SPECIFIED_BY      RFC-013
+payment-retry   DECIDED_BY        ADR-021
+payment-retry   IMPLEMENTED_BY    PR-381
+PR-381          CONTAINS          commit-a82f
+commit-a82f     MODIFIES          PaymentService
+PaymentService  CALLS             RetryPolicy
+```
+### C. Semantic memory: Markdown Wiki
+```text
+wiki/
+  projects/
+  goals/
+  work-items/
+  components/
+  rfc/
+  adr/
+  releases/
+```
+Markdown chứa meaning mà human và LLM đều đọc tốt.
+Ví dụ feature page:
+```markdown
+# Payment Retry
+## Purpose
+Retry transient payment failures.
+## Current Status
+Implementation.
+## Implementation
+PaymentService delegates retry handling to RetryPolicy.
+## Remaining Work
+- Integration tests
+- Timeout edge cases
+## Decisions
+Exponential backoff was selected in [[ADR-021]].
+## Evidence
+- [[RFC-013]]
+- [[PR-381]]
+- commit:a82f
+```
+---
+## 7. Provenance
+Mỗi important relationship/fact cần biết nó đến từ đâu.
+Ví dụ:
+```text
+source          relation       target          evidence           origin
+payment-retry   DECIDED_BY     ADR-021         ADR-021.md         explicit
+commit-a82f     MODIFIES       PaymentService  git:a82f           deterministic
+PaymentService  CALLS          RetryPolicy     AST                deterministic
+payment-retry   AFFECTS        Payment         RFC-013            inferred
+```
+Nên phân biệt ít nhất:
+- DETERMINISTIC: parser/AST/Git xác định trực tiếp.
+- EXPLICIT: nguồn tài liệu hoặc human nói rõ.
+- INFERRED: model suy luận relationship.
+- SYNTHESIZED: knowledge được tổng hợp từ nhiều evidence.
+Việc này giúp agent biết confidence và authority của knowledge.
+---
+## 8. Update pipeline: incremental, không rebuild toàn bộ
+Khi developer commit:
+```text
+Git event
+   |
+   v
+Detect delta
+   |
+   +--> git diff / metadata
+   |
+   +--> deterministic code parser
+   |
+   v
+Changed nodes + edges
+   |
+   v
+Resolve WorkItem / Feature
+   |
+   v
+Retrieve relevant subgraph
+   |
+   v
+Small semantic worker
+   |
+   v
+PROPOSE operations
+   |
+   v
+Schema validator
+   |
+   +--> valid ----> apply
+   |
+   +--> conflict -> Conflict state
+   |
+   +--> invalid --> reject
+   |
+   v
+Patch Wiki
+```
+Không block developer để chờ semantic processing. Graph/code facts có thể update sớm; semantic wiki eventual-consistent sau vài giây.
+---
+## 9. LLM là operator, không trực tiếp sở hữu database
+LLM không được tự edit graph tùy ý.
+LLM chỉ emit operations trong contract:
+```text
+CREATE_NODE
+UPDATE_NODE
+ADD_RELATION
+REMOVE_RELATION
+CREATE_CONFLICT
+RESOLVE_CONFLICT
+NO_CHANGE
+```
+Ví dụ:
+```json
+{
+  "operation": "ADD_RELATION",
+  "source": "payment-retry",
+  "relation": "IMPLEMENTED_BY",
+  "target": "PR-381",
+  "evidence": "github:PR-381",
+  "confidence": 0.98
+}
+```
+Graph engine/schema validator mới quyết định operation có hợp lệ để commit hay không.
+---
+## 10. LLM invariants
+System contract cho mọi knowledge worker:
+```text
+Project = SCOPE
+Goal = WHY
+WorkItem = WHAT
+RFC/ADR = HOW DECIDED
+PR/Commit/Code = HOW IT ACTUALLY EXISTS
+```
+Worker bắt buộc:
+1. Preserve provenance.
+2. Không invent entity khi evidence không đủ.
+3. Chỉ dùng allowed node types.
+4. Chỉ dùng allowed relations.
+5. Không silently resolve conflicting evidence.
+6. Emit Conflict nếu các reliable sources không đồng thuận.
+7. Chỉ hỏi human khi ambiguity ảnh hưởng project truth.
+8. Produce proposed operations, không mutate trực tiếp.
+9. Giữ semantic distinction giữa intent, decisions và actual implementation.
+10. Nếu không đủ evidence, trả NO_CHANGE hoặc unresolved thay vì đoán.
+---
+## 11. Conflict là first-class state
+Ví dụ RFC nói:
+```text
+max_retry = 3
+```
+Code hiện tại:
+```text
+MAX_RETRY = 5
+```
+Không cho LLM tự chọn.
+Tạo:
+```yaml
+Conflict:
+  id: conflict-0192
+  subject: payment-retry.max_retry
+  values:
+    - value: 3
+      source: RFC-013
+      authority: design
+    - value: 5
+      source: RetryPolicy.py
+      authority: implementation
+  status: unresolved
+```
+Conflict không nhất thiết có nghĩa là bug. Có thể là:
+- Code sai.
+- Document outdated.
+- Intentional temporary deviation.
+- Cả hai nguồn đều chưa đúng.
+---
+## 12. Human resolution workflow
+Agent có thể hỏi developer:
+```text
+Conflict detected: Payment Retry
+RFC-013 specifies maximum 3 attempts.
+Current RetryPolicy uses 5.
+Which represents the intended state?
+A. RFC is correct; code needs updating.
+B. Code is correct; documentation needs updating.
+C. Intentional temporary deviation.
+D. Neither; provide the intended value.
+```
+Human trả lời, ví dụ:
+```text
+B. Current intended value is 5.
+```
+System lưu decision:
+```yaml
+resolved_by: developer
+resolution: code_is_correct
+intended_value: 5
+original_conflict: conflict-0192
+```
+Sau đó:
+```text
+Human Decision
+      |
+      +--> update semantic knowledge/document
+      +--> resolve conflict
+      +--> preserve decision provenance
+```
+Human là final authority cho ambiguity ảnh hưởng project truth.
+---
+## 13. Project lint / cleanup
+Chạy recurring operation:
+```text
+LINT_PROJECT
+```
+Kiểm tra:
+### Conflict
+```text
+RFC says 3
+Code says 5
+```
+### Orphan
+```text
+PR-281
+```
+không nối tới WorkItem/Bug/TechDebt nào.
+### Stale state
+```text
+Feature.status = implementing
+```
+nhưng PR đã merged từ lâu.
+### Broken relationship
+Relation trỏ tới entity đã bị remove/rename.
+### Duplicate entity
+```text
+Payment Retry
+payment-retry
+Retry Feature
+```
+thực chất là cùng một entity.
+### Unsupported inference
+Edge inferred nhưng evidence đã biến mất hoặc thay đổi.
+Output đi vào clean queue:
+```text
+PROJECT GRAPH
+      |
+  LINT_PROJECT
+      |
++-----+---------+---------+
+|               |         |
+conflicts     orphans    stale
+|               |         |
++---------------+---------+
+                |
+             Clean Queue
+                |
+       auto-fix if deterministic
+                |
+       Human Decision if ambiguous
+```
+---
+## 14. Query pipeline
+Khi user hỏi:
+> Payment Retry hiện tới đâu rồi?
+Không dump toàn repo vào model.
+```text
+Question
+   |
+Resolve entity
+   |
+Payment Retry
+   |
+Traverse 1-2 hop relevant graph
+   |
++-- Jira
++-- PR
++-- latest commits
++-- related RFC/ADR
++-- Wiki page
+   |
+Build Context Package
+   |
+LLM synthesis
+   |
+Answer + evidence
+```
+Context package có thể là:
+```text
+Feature: Payment Retry
+Status: Implementation
+Goal: Reduce payment failures
+PR: PR-381 - Open
+Latest commit: a82f - implement exponential retry
+Related components: PaymentService, RetryPolicy
+Decision: ADR-021
+Pending: integration tests
+Evidence: ...
+```
+LLM chỉ compose answer từ scoped project state.
+---
+## 15. Vai trò của Graphify-style logic
+Áp dụng cho deterministic project/code facts:
+```text
+source code
+    |
+AST parser
+    |
+code entities + structural edges
+```
+Ví dụ:
+```text
+PaymentService.pay
+       |
+      CALLS
+       v
+RetryPolicy.execute
+```
+Không dùng LLM cho relationship mà parser có thể biết chắc.
+Khi Git diff xảy ra, chỉ parse/update phần thay đổi thay vì scan/reason lại toàn bộ repo.
+Graphify-style layer phù hợp với:
+- File/Class/Function extraction
+- imports
+- calls
+- inheritance
+- schema/config relationships
+- incremental code graph updates
+- scoped graph query/path/explain
+---
+## 16. Vai trò của CROW-style logic
+Áp dụng cho semantic/document knowledge:
+```text
+document/event
+      |
+classify / route
+      |
+find relevant existing knowledge
+      |
+LLM merge/write
+      |
+Markdown Wiki
+```
+LLM không phải xem toàn bộ wiki cho mỗi document.
+Routing + candidate selection thu nhỏ context trước khi semantic writer chạy.
+CROW-style layer phù hợp với:
+- ingest docs
+- organize knowledge
+- locate relevant notes
+- merge/update Markdown
+- recall/search/read-note operations
+---
+## 17. Vai trò của Karpathy-style LLM Wiki
+Giữ semantic knowledge như một persistent, human-readable compiled artifact.
+Raw sources vẫn tồn tại.
+Wiki không thay thế source; wiki là synthesized knowledge có thể được update incrementally.
+```text
+RAW SOURCES
+     |
+     v
+   WIKI
+     |
+     v
+human + agent readable project memory
+```
+Các operation nền tảng:
+```text
+INGEST
+QUERY
+LINT
+```
+Trong architecture này được mở rộng thành operational lifecycle đầy đủ hơn.
+---
+## 18. Vai trò của graph layer / Neo4j-style thinking
+Graph giải quyết explicit relationships và traversal:
+```text
+Feature -> RFC -> ADR
+Feature -> PR -> Commit -> Code
+Feature -> Goal
+Feature -> Component
+```
+Không nhất thiết dùng Neo4j ngay.
+V1 có thể dùng TSV + NetworkX hoặc SQLite-backed graph representation.
+Chỉ chuyển sang graph database khi cần:
+- graph lớn,
+- nhiều concurrent query,
+- traversal phức tạp,
+- access control,
+- indexing/query performance,
+- multi-project/project-wide graph analytics.
+---
+## 19. Full architecture
+```text
+                 EVENTS / EVIDENCE
+          Git / Jira / Docs / Human
+                    |
+                    v
+                 OBSERVE
+                    |
+       +------------+------------+
+       |                         |
+       v                         v
+ deterministic              semantic
+ extraction                 extraction
+       |                         |
+ Graphify-style             CROW-style
+ AST / Git facts       classify / retrieve / extract
+       |                         |
+       +------------+------------+
+                    |
+                    v
+                 PROPOSE
+                    |
+                    v
+             SCHEMA VALIDATOR
+                    |
+          +---------+---------+
+          |                   |
+        valid              invalid
+          |                   |
+          v                   X
+ PROJECT KNOWLEDGE GRAPH
+          |
+          v
+       VALIDATE / LINT
+          |
+      +---+----------------+
+      |                    |
+     clean              conflict
+      |                    |
+      |                    v
+      |              Human Decision
+      |                    |
+      |              +-----+-----+
+      |              |           |
+      |            update      reject
+      |              |           |
+      +--------------+-----------+
+                     |
+                     v
+                 CLEAN STATE
+                     |
+         +-----------+-----------+
+         |                       |
+         v                       v
+   Markdown Wiki             Agent / MCP
+         |                       |
+   human-readable          query / recall /
+   semantic memory         explain / update
+```
+---
+## 20. Runtime operations
+### Observation / ingestion
+```text
+OBSERVE_CHANGE
+EXTRACT_FACTS
+CLASSIFY_SOURCE
+RESOLVE_ENTITY
+```
+### Knowledge mutation proposals
+```text
+CREATE_NODE
+UPDATE_NODE
+ADD_RELATION
+REMOVE_RELATION
+PATCH_WIKI
+```
+### Integrity
+```text
+VALIDATE_SCHEMA
+DETECT_CONFLICT
+CREATE_CONFLICT
+LINT_PROJECT
+DETECT_STALE
+DETECT_ORPHAN
+DETECT_DUPLICATE
+```
+### Human governance
+```text
+REQUEST_DECISION
+RESOLVE_CONFLICT
+REJECT_PROPOSAL
+ACCEPT_PROPOSAL
+```
+### Query
+```text
+RESOLVE_QUERY
+TRAVERSE_GRAPH
+READ_WIKI
+READ_EVIDENCE
+SYNTHESIZE
+EXPLAIN
+```
+---
+## 21. Model routing
+Không cần một frontier model cho toàn bộ workload.
+### Deterministic, no LLM
+- Git metadata
+- diff detection
+- AST extraction
+- structural code edges
+- schema validation
+- basic graph traversal
+- exact relation lookup
+### Small model candidate
+- classify document/event
+- map source -> known entity
+- extract constrained semantic fields
+- summarize small diff
+- patch feature status
+- suggest relations
+- merge narrow Markdown section
+Model phải output structured operations và bị schema validator kiểm tra.
+### Strong model escalation
+Dùng khi:
+- nhiều evidence mâu thuẫn phức tạp,
+- architecture reasoning,
+- cross-feature/system impact analysis,
+- ambiguous entity resolution có business consequence,
+- long-range synthesis giữa nhiều RFC/ADR/component.
+Human vẫn là authority nếu conclusion thay đổi project truth mà evidence không đủ rõ.
+---
+## 22. Storage layout V1
+```text
+.project-knowledge/
+|
++-- schema/
+|   +-- node-types.yaml
+|   +-- relations.yaml
+|   +-- invariants.md
+|
++-- graph/
+|   +-- entities.tsv
+|   +-- relations.tsv
+|   +-- provenance.tsv
+|   +-- conflicts.tsv
+|
++-- wiki/
+|   +-- projects/
+|   +-- goals/
+|   +-- work-items/
+|   +-- components/
+|   +-- rfc/
+|   +-- adr/
+|   +-- releases/
+|
++-- decisions/
+|   +-- human-decisions.jsonl
+|
++-- events/
+|   +-- events.jsonl
+|
++-- state/
+    +-- checkpoints.json
+```
+Raw Git/Jira/docs không nhất thiết duplicate vào đây; lưu references + immutable IDs/hashes nếu có thể.
+---
+## 23. Schema rules quan trọng
+### Rule 1
+Không invent node type/relation ngoài schema.
+### Rule 2
+Mọi semantic mutation phải có provenance.
+### Rule 3
+Deterministic facts ưu tiên parser/tool thay vì LLM inference.
+### Rule 4
+Conflict không được silently overwrite.
+### Rule 5
+Human decision được lưu như evidence mới, không xóa lịch sử conflict.
+### Rule 6
+Wiki là derived semantic state, không phải raw source of truth.
+### Rule 7
+Graph là structural memory, không phải nơi nhét toàn bộ prose.
+### Rule 8
+Không rebuild toàn project khi có delta nhỏ.
+### Rule 9
+Query lấy smallest relevant subgraph/context trước khi gọi LLM.
+### Rule 10
+Nếu confidence thấp hoặc project truth bị ảnh hưởng, escalate thay vì đoán.
+---
+## 24. V1 implementation order
+### Phase 1: Ontology + local storage
+Implement:
+- frozen node types
+- relation schema
+- entities.tsv
+- relations.tsv
+- provenance.tsv
+- Markdown feature/project pages
+Chưa cần LLM autonomous agent.
+### Phase 2: Git observer
+Implement:
+```text
+branch detected
+PR/commit detected
+changed files detected
+```
+Tạo deterministic nodes/edges.
+### Phase 3: Code graph
+AST parser incremental:
+```text
+File
+Class
+Function
+CALLS
+IMPORTS
+MODIFIES
+```
+### Phase 4: Semantic ingestion
+Ingest:
+- RFC
+- ADR
+- Jira / tickets
+- existing docs
+LLM chỉ emit constrained proposed operations.
+### Phase 5: Feature/WorkItem resolver
+Nối:
+```text
+Goal <-> WorkItem <-> RFC/ADR <-> Branch/PR <-> Code
+```
+Đây là milestone quan trọng nhất.
+### Phase 6: Conflict engine
+Implement:
+- conflicting property detection
+- stale status detection
+- unresolved relation
+- human decision workflow
+### Phase 7: Lint/Clean
+Implement recurring:
+```text
+LINT_PROJECT
+```
+### Phase 8: Agent interface
+Expose operations qua MCP/tool API:
+```text
+recall
+search
+read_entity
+get_subgraph
+explain
+get_conflicts
+resolve_conflict
+remember/update
+lint
+```
+### Phase 9: Model routing
+Benchmark worker tasks trên real project examples.
+Dùng model nhỏ nhất đạt acceptable reliability; escalate khi operation vượt capability.
+---
+## 25. Success criteria
+System tốt khi developer có thể hỏi những câu sau mà agent không phải scan lại toàn project:
+### Project level
+- Project hiện đạt Goal nào?
+- Goal nào đang bị block?
+- Active WorkItems là gì?
+- Conflict nào chưa resolve?
+### Feature level
+- Feature này tồn tại để làm gì?
+- Nó phục vụ Goal nào?
+- RFC/ADR liên quan là gì?
+- Status implementation hiện tại?
+- Branch/PR nào đang implement?
+- Còn thiếu test/work gì?
+### Code level
+- Method này tồn tại để phục vụ Feature nào?
+- Decision nào dẫn đến implementation này?
+- Commit nào đưa behavior này vào code?
+### Impact analysis
+- Nếu thay đổi ADR này, code nào bị ảnh hưởng?
+- Component này đang phục vụ những WorkItem nào?
+- PR này ảnh hưởng Goal/Feature nào?
+### Consistency
+- Document và actual code đang conflict chỗ nào?
+- Jira nói DONE nhưng implementation có thực sự merge/deploy chưa?
+- Knowledge nào stale hoặc orphan?
+---
+## 26. Core principle
+Kiến trúc cuối cùng không phải "một LLM hiểu toàn bộ project".
+Nó là:
+```text
+Evidence
+   +
+Deterministic facts
+   +
+Explicit graph relationships
+   +
+Persistent Markdown semantic knowledge
+   +
+Provenance
+   +
+Conflict management
+   +
+Human authority
+   +
+Constrained LLM operations
+```
+LLM trở thành operator trên Project Knowledge, không phải source of truth.
+Graph giữ relationships.
+Markdown giữ meaning.
+Git/Jira/docs giữ evidence.
+Schema giữ structure/invariants.
+Conflict engine giữ epistemic integrity.
+Human decision giữ final authority.
+Và incremental processing giúp tất cả vận hành liên tục đủ nhanh để tồn tại cùng workflow phát triển phần mềm hàng ngày.
+---
+## 27. Progressive Disclosure / Knowledge Resolution
+Project Knowledge không chỉ cần trả lời WHERE should the agent look? mà còn phải trả lời HOW MUCH should it read?.
+Đây là layer lấy cảm hứng từ TextFold: cùng một knowledge object có thể được đọc ở nhiều mức độ chi tiết. Mục tiêu là tránh việc agent luôn phải đọc full RFC, PR discussion, Wiki page hoặc source code.
+### Hai chiều retrieval
+```text
+Graph traversal                     Knowledge resolution
+WHERE should I look?                HOW MUCH should I read?
+Feature -> RFC -> ADR -> PR          L0 Identity
+                     |               L1 Overview
+                     |               L2 State
+                     |               L3 Evidence
+                     +-------------> L4 Raw
+```
+Graph quyết định entity/subgraph liên quan.
+Resolution quyết định minimum sufficient detail cần đưa vào context.
+### Resolution contract cho Project Knowledge
+Không copy nguyên 5 level của TextFold cho mọi loại node. Chuẩn hóa thành 5 mức phù hợp với project state:
+#### L0 - Identity
+Entity là gì?
+```text
+Payment Retry
+RFC-013
+PR-381
+RetryPolicy.execute
+```
+Dùng cho:
+- map/navigation
+- candidate selection
+- entity resolution
+#### L1 - Overview
+Một mô tả cực ngắn về purpose/meaning.
+```text
+Payment Retry
+Retry transient payment failures using exponential backoff.
+```
+Dùng cho:
+- project overview
+- broad graph traversal
+- cheap context filtering
+#### L2 - State
+Operational state hiện tại.
+```text
+Feature: Payment Retry
+Status: implementing
+Goal: Reduce payment failures
+PR: #381 open
+Remaining: integration tests
+Conflicts: none
+```
+Đây là default level cho phần lớn câu hỏi management/status.
+#### L3 - Evidence
+Các evidence và relationships thực sự support state/claim.
+```text
+RFC-013
+ADR-021
+PR-381
+commit:a82f
+RetryPolicy.py
+```
+Có thể kèm exact excerpt/Brief-level text nếu cần verification.
+#### L4 - Raw
+Nguồn đầy đủ:
+- original RFC/ADR
+- PR discussion
+- Jira content
+- Git diff
+- source code
+- meeting transcript
+Chỉ đọc khi reasoning/verification thực sự cần.
+### Progressive read algorithm
+```text
+Resolve query
+    |
+    v
+Resolve entity
+    |
+    v
+Traverse smallest relevant subgraph
+    |
+    v
+Read L1/L2
+    |
+    v
+Enough evidence/confidence?
+   / \
+ yes  no
+  |    |
+answer zoom to L3
+           |
+       enough?
+        /  \
+      yes   no
+       |     |
+    answer  L4 Raw
+```
+Nguyên tắc:
+> Retrieve the relevant entity + minimum sufficient resolution.
+Không phải:
+> Retrieve top-k chunks and dump them all into the LLM.
+### Resolution caching
+Các level L0-L2 nên precompute/cache vì được đọc thường xuyên.
+L3 nên materialize từ provenance/graph khi cần.
+L4 luôn tham chiếu source thật.
+Khi evidence thay đổi:
+```text
+Git/Doc event
+    |
+update graph
+    |
+invalidate affected L1/L2 summaries
+    |
+regenerate only affected knowledge
+```
+Không regenerate toàn project.
+---
+## 28. Unified Knowledge Runtime
+Sau khi thêm progressive resolution, kiến trúc được tổ chức thành 6 responsibility rõ ràng.
+```text
+1. EVIDENCE
+   Git / Jira / Docs / Human
+            |
+            v
+2. EXTRACTION
+   deterministic + semantic
+            |
+            v
+3. STRUCTURE
+   Project Knowledge Graph
+            |
+            v
+4. MEANING
+   Markdown Wiki / semantic state
+            |
+            v
+5. RESOLUTION
+   L0 -> L1 -> L2 -> L3 -> L4
+            |
+            v
+6. OPERATION
+   Agent / LLM / Human Decision
+```
+### Evidence
+Trả lời:
+> What actually happened / what was actually written?
+### Graph
+Trả lời:
+> What is related to what?
+### Wiki
+Trả lời:
+> What does this mean?
+### Resolution
+Trả lời:
+> How much of this knowledge needs to be read now?
+### LLM Operator
+Trả lời:
+> Given this scoped knowledge, what operation should be proposed?
+### Human
+Trả lời:
+> When evidence is genuinely ambiguous/conflicting, what is the intended project truth?
+---
+## 29. Refined end-to-end architecture
+```text
+                           SOURCES / EVIDENCE
+                     Git / Jira / Docs / Human
+                               |
+                               v
+                            OBSERVE
+                               |
+                 +-------------+-------------+
+                 |                           |
+                 v                           v
+        DETERMINISTIC EXTRACT          SEMANTIC EXTRACT
+          Git / AST / parser           document/event
+                 |                           |
+          Graphify-style                CROW-style
+                 |                           |
+                 +-------------+-------------+
+                               |
+                               v
+                         PROPOSE FACTS
+                               |
+                               v
+                       SCHEMA VALIDATOR
+                               |
+                  +------------+------------+
+                  |                         |
+                valid                    invalid
+                  |                         |
+                  v                         X
+                  PROJECT KNOWLEDGE GRAPH
+                               |
+                +--------------+--------------+
+                |                             |
+                v                             v
+          Structural Memory             Semantic Memory
+        entities/relations             Markdown Wiki
+                |                             |
+                +--------------+--------------+
+                               |
+                               v
+                      RESOLUTION LAYER
+                  L0 identity
+                  L1 overview
+                  L2 operational state
+                  L3 evidence
+                  L4 raw source
+                               |
+                               v
+                        AGENT OPERATIONS
+                               |
+              +----------------+----------------+
+              |                                 |
+              v                                 v
+         Query/Explain                    Propose Mutation
+                                                |
+                                                v
+                                           VALIDATE/LINT
+                                                |
+                                +---------------+---------------+
+                                |                               |
+                              clean                          conflict
+                                |                               |
+                                |                               v
+                                |                        Human Decision
+                                |                               |
+                                +---------------+---------------+
+                                                |
+                                                v
+                                           CLEAN STATE
+```
+---
+## 30. Technology inspirations and exact responsibility boundaries
+### Karpathy-style LLM Wiki
+Use for:
+- persistent synthesized knowledge
+- human-readable Markdown
+- ingest/query/lint mindset
+- knowledge as a maintained artifact instead of ephemeral RAG output
+Do not treat Markdown as the only relationship/query structure.
+### CROW-style
+Use for:
+- routing incoming semantic information
+- narrowing candidate notes/entities before LLM processing
+- incremental semantic maintenance
+- memory operations suitable for agent/MCP access
+Do not ask the writer model to inspect the whole project for every update.
+### Graphify-style
+Use for:
+- deterministic code extraction
+- AST-derived facts
+- incremental code graph changes
+- explainable structural edges
+- scoped graph traversal before an agent reads source code
+Do not use an LLM for facts a parser can establish deterministically.
+### TextFold-style
+Use for:
+- progressive disclosure
+- semantic zoom
+- evidence-anchored lower-detail representations
+- minimum sufficient context
+Adapt the idea to Project Knowledge as:
+```text
+Identity -> Overview -> State -> Evidence -> Raw
+```
+rather than forcing document-specific folding semantics onto every graph node.
+### Graph / Neo4j-style thinking
+Use for:
+- explicit entities and relations
+- traversal
+- impact analysis
+- reverse lookup from code -> intent and decision -> code
+Do not require Neo4j in V1. Start with simple inspectable representations and migrate only when scale/query requirements justify it.
+---
+## 31. Clean V1 principle
+V1 should deliberately avoid becoming a general-purpose autonomous knowledge platform.
+Build only enough to prove this loop:
+```text
+Developer creates/updates a Feature
+        |
+Git + Docs events arrive
+        |
+Deterministic + semantic extraction
+        |
+Project Knowledge Graph updates
+        |
+Feature Wiki/State updates
+        |
+Agent can answer:
+"What is this feature, why does it exist,
+where is it implemented, and what is its status?"
+        |
+Conflict appears
+        |
+Agent asks developer
+        |
+Human decision is recorded
+        |
+Knowledge becomes clean again
+```
+### V1 mandatory entities
+```text
+Project
+Goal
+WorkItem/Feature
+Component
+RFC
+ADR
+Branch
+PR
+Commit
+CodeEntity
+Conflict
+```
+### V1 mandatory capabilities
+```text
+observe
+resolve entity
+add/update deterministic relations
+ingest semantic document
+retrieve subgraph
+read at resolution L0-L4
+update Feature state
+preserve provenance
+detect conflict
+request human decision
+resolve conflict
+lint project
+answer with evidence
+```
+Anything outside this loop should initially be optional.
+---
+## 32. Final design principles
+1. Project is scope, not a giant parent document.
+2. Goal captures WHY.
+3. WorkItem connects intent to execution.
+4. RFC/ADR preserve design and decision history.
+5. PR/Commit/Code represent actual implementation.
+6. Graph stores relationships; Wiki stores meaning.
+7. Evidence remains the source of truth.
+8. Provenance accompanies important facts and edges.
+9. Deterministic extraction wins whenever possible.
+10. LLMs propose constrained operations rather than arbitrary mutations.
+11. Schema prevents ontology drift.
+12. Conflicting evidence creates Conflict state, never silent overwrite.
+13. Human decisions resolve ambiguous project truth and remain auditable.
+14. Updates are incremental and eventually consistent.
+15. Graph traversal chooses WHERE to look.
+16. Resolution chooses HOW MUCH to read.
+17. Agents consume the smallest sufficient context.
+18. Frontier models are escalation paths, not the default worker.
+19. Lint/cleanup is a continuous maintenance operation.
+20. The system should remain inspectable by developers without an LLM.
+The target is therefore not simply an LLM Wiki, GraphRAG system, or coding assistant.
+It is a Project Knowledge Runtime in which:
+```text
+Evidence establishes facts.
+Graph establishes relationships.
+Wiki establishes meaning.
+Resolution controls context depth.
+Schema establishes allowed structure.
+LLMs operate on constrained knowledge.
+Conflict management protects integrity.
+Humans establish final intent when reality is ambiguous.
+```
