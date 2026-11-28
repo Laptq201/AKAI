@@ -10,7 +10,7 @@ plug-in detail, never a design question. Section A turns "which tool?" questions
 what a tool must be able to do.
 
 Questions are grouped as: A architecture, B the `recap` command, C where things live, D the knowledge model,
-E security, F scope and rollout. Where a question comes from an earlier decision, its D-number is given
+E security, F scope and rollout, G memory state and retrieval (from the Zero-Mem reading, [07-reference-zero-mem.md](07-reference-zero-mem.md)). Where a question comes from an earlier decision, its D-number is given
 ([04-decisions.md](04-decisions.md)).
 
 ---
@@ -304,4 +304,40 @@ Defer until there are real tasks to measure?
 ### F7. How will you know the recap works?
 A concrete check, for example: after a week, ask three questions about your own work and compare the answers
 with what really happened.
+**Answer:**
+
+---
+
+## G. Memory state and retrieval
+
+These come from the reading note on Zero-Mem ([07-reference-zero-mem.md](07-reference-zero-mem.md)). The paper
+is unverified and its code availability is unclear, so none of these is a decision.
+
+### G1. Source of record
+Are original traces (conversations, review threads, decisions, recap output) kept as the source of record, with
+every index and graph rebuilt from them? *Suggestion:* yes. Then a broken index never loses knowledge, and it
+fits C5 and the provenance rule in D2.
+**Answer:**
+
+### G2. Memory state
+Should each decision or fact carry a state (Active, Superseded, Archived, Deleted)? Who sets it, and does a newer
+decision mark an older one Superseded on its own? *Suggestion:* a newer decision proposes Superseded through the
+reviewed change (D-06); nothing is marked by the agent alone. Links to D5 (conflicts).
+**Answer:**
+
+### G3. What may delete a memory?
+*Suggestion:* only a request from you or a retention rule in E6; never a timer alone, because an old decision can
+still matter. Does a deletion also remove its derived index entries?
+**Answer:**
+
+### G4. Link to AOI's code entities
+Should AKAI link decisions to code entities that AOI maps (for example `<alias>:<file>:<symbol>`), so a question
+"why does X work this way" gets the decision and the code evidence together? If yes, A7's stable id must be
+the same as AOI's alias and path.
+**Answer:**
+
+### G5. Test Zero-Mem before adopting it?
+*Suggestion:* yes, on a copy of akame's own journal and decisions, after reading the paper and checking the
+code licence (see [07-reference-zero-mem.md](07-reference-zero-mem.md), "To verify"). Adopt only what beats the
+plain approach on F7's check. Agree?
 **Answer:**
