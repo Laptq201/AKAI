@@ -9,7 +9,8 @@ the paper's own, unless marked otherwise.
 - **arXiv:** [2607.29377](https://arxiv.org/abs/2607.29377), posted 31 July 2026, cs.CL (date from a search result; not checked against the PDF)
 - **Authors:** Yilin Xiao, Zhehan Zhu, Yujing Zhang, Jin Chen, Zijin Hong, Luyao Zhuang, Qinggang Zhang, Shengyuan Chen, Xiaocao Ouyang, Lingfei Ren, Xiao Huang
 - **Affiliations:** The Hong Kong Polytechnic University; School of Computing and Artificial Intelligence, Southwestern University of Finance and Economics; School of Artificial Intelligence, Jilin University
-- **Code:** a GitHub repository is named in a secondary summary as `Zero-Mem/Zero-mem`. Another summary says code will be released after peer review. **Conflict, not resolved:** check the paper itself before relying on the code.
+- **Code:** the abstract says "After peer review, the code and implementation details will be available at https://github.com/TheMoon0815/Zero-mem". Checked 2026-11-29: the repo was **not fetched**, so it is unconfirmed whether it exists. The earlier name `Zero-Mem/Zero-mem` was wrong. Treat the code as **not released**.
+- **Licence:** the arXiv page shows **CC BY-NC-SA 4.0** for the paper. No separate code licence is stated.
 - **Secondary coverage read:** [Hackster](https://www.hackster.io/news/long-term-ai-memory-with-zero-token-overhead-3fc55de804de), [Emergent Mind](https://www.emergentmind.com/papers/2607.29377), [Robotics Center](https://www.roboticscenter.ai/research/papers/zero-mem-zero-token-memory-operations-for-llm-agents-2607)
 
 ## Core idea
@@ -33,9 +34,10 @@ Memory operations (create, update, organize, retrieve) run without an LLM. Only 
 | GAM | 9,237.25 s | 6.00 s | 28,570,674 |
 | Zero-Mem | 334.77 s | 0.22 s | 0 |
 
-- **Checked:** the 57.6% reduction matches the table against LightMem, the fastest baseline: (788.76 − 334.77) / 788.76 = 57.6%.
-- **Not checked:** the table itself (taken from a pasted summary). Benchmark: 4 concurrent threads.
-- **Not checked:** F1 figures from a Spanish blog (about 59.15 on LoCoMo, 66.43 on HotpotQA). Only Hackster's "highest F1" claim was confirmed as a claim.
+- **Checked 2026-11-29 against the paper's HTML (arXiv v1):** the table above matches the paper's Table 2 (LoCoMo, GPT-4o-mini). The 57.6% reduction is against LightMem (788.76 s → 334.77 s), and the abstract states it.
+- **Also in the paper, not in the first table:** F1 on LoCoMo is **59.15** for Zero-Mem, against 53.75 for GAM, 48.02 for SimpleMem and 38.44 for LightMem. On HotpotQA it is 72.07 (56K context), 66.43 (224K), 65.04 (448K), against GAM 63.22 / 64.56 / 59.81. So the 66.43 number is the 224K setting, not a headline.
+- **Still unverified:** the "4 concurrent threads" benchmark setup. The Top-K and appendix details were read from a model-extracted summary, not verbatim.
+- **Caveat on the baselines:** the paper's own Table 2 shows Zero-Mem also has the best F1, not only the lowest cost. That is the paper's claim, not an independent test.
 - **Caveat:** "zero token" counts LLM tokens for memory operations only. The encoder runs, and the reader LLM is used for the answer.
 
 ## Reading notes on design
@@ -67,6 +69,13 @@ Memory operations (create, update, organize, retrieve) run without an LLM. Only 
 
 ## To verify before any decision
 
-- Read the PDF and the Zero-Mem repository (if released): check the table, the F1 numbers, and the encoder cost.
-- Check the licence of any code before use.
-- Run a small test on akame's journal/decision files (not on live data).
+- Check whether the repository at the URL above exists and has code. If it does, check its licence before use.
+- The paper's licence is CC BY-NC-SA 4.0 (non-commercial, share-alike). If AKAI is commercial, the licence matters even for re-implementing the method's code. Ideas are not covered by the licence; code is.
+- Run a small test on akame's journal/decision files (not on live data). Only after the code is released or a re-implementation is written.
+
+## Setup for AKAI: assessment (2026-11-29)
+
+- **Direct setup now: not possible.** The code is not released per the paper, so there is nothing to install.
+- **Re-implementation: possible but heavy.** It needs BM25, BGE-M3 embeddings (a model download), NER, and the graph and temporal-hierarchy logic. The paper gives no pseudo-code in the parts read.
+- **Fit: not yet.** Zero-Mem solves retrieval cost, not AKAI's main problems (decisions, conflicts, lifecycle). Those still come first in [05-roadmap.md](05-roadmap.md). The earliest useful step is a cheap baseline: BM25 over AKAI's source-of-record traces, measured on the F7 check. Zero-Mem is a later comparison.
+- **Blocked on:** D-01 and D-02 in [04-decisions.md](04-decisions.md), and on G1 in [06-questions.md](06-questions.md).
