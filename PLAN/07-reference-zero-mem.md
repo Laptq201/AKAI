@@ -9,8 +9,10 @@ the paper's own, unless marked otherwise.
 - **arXiv:** [2607.29377](https://arxiv.org/abs/2607.29377), posted 31 July 2026, cs.CL (date from a search result; not checked against the PDF)
 - **Authors:** Yilin Xiao, Zhehan Zhu, Yujing Zhang, Jin Chen, Zijin Hong, Luyao Zhuang, Qinggang Zhang, Shengyuan Chen, Xiaocao Ouyang, Lingfei Ren, Xiao Huang
 - **Affiliations:** The Hong Kong Polytechnic University; School of Computing and Artificial Intelligence, Southwestern University of Finance and Economics; School of Artificial Intelligence, Jilin University
-- **Code:** the abstract says "After peer review, the code and implementation details will be available at https://github.com/TheMoon0815/Zero-mem". Checked 2026-11-29: the repo was **not fetched**, so it is unconfirmed whether it exists. The earlier name `Zero-Mem/Zero-mem` was wrong. Treat the code as **not released**.
-- **Licence:** the arXiv page shows **CC BY-NC-SA 4.0** for the paper. No separate code licence is stated.
+- **Code:** official repo **https://github.com/Zero-Mem/Zero-mem** (checked 2026-11-30 via a fetch, not a clone). About 325 stars, 3 commits. README says "Code is released" on 2026-10-26. Top level: `src/` (ZeroMem.py, indexing.py, embedding_store.py, ner.py, retrieval.py, evidence.py, reader.py, answer_calibration.py and others), `run.py`, `requirements.txt`, `assets/`. Needs spaCy `en_core_web_trf` and `BAAI/bge-m3`. Example runs use LoCoMo and HotpotQA.
+- **Earlier wrong URL:** `TheMoon0815/Zero-mem` returned 404 on 2026-11-30. Do not use it.
+- **Licence:** the repo shows **no LICENSE file**. Under default copyright, code without a licence cannot be copied or redistributed. Reading it to understand the method is fine. The paper is **CC BY-NC-SA 4.0** (non-commercial). Both points matter if AKAI is commercial.
+- **Not verified:** whether the code matches the paper, the BM25 part, and the last commit date. None of `src/` was read.
 - **Secondary coverage read:** [Hackster](https://www.hackster.io/news/long-term-ai-memory-with-zero-token-overhead-3fc55de804de), [Emergent Mind](https://www.emergentmind.com/papers/2607.29377), [Robotics Center](https://www.roboticscenter.ai/research/papers/zero-mem-zero-token-memory-operations-for-llm-agents-2607)
 
 ## Core idea

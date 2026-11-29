@@ -21,6 +21,7 @@ connection explicit before anything is built.
 | [05-roadmap.md](05-roadmap.md) | Phases, what each needs, delivers and how we know it's done |
 | [06-questions.md](06-questions.md) | Every open question in one place, with what is decided so far and which plan changes wait on your answers |
 | [07-reference-zero-mem.md](07-reference-zero-mem.md) | Reading note on the Zero-Mem paper (arXiv 2607.29377): source, reported numbers, what is unverified, and where it may fit. Not a decision |
+| [08-direction-zero-mem-jev-mem.md](08-direction-zero-mem-jev-mem.md) | A candidate direction combining Zero-Mem retrieval with Jev-Mem's System-One split, and the state layer AKAI still has to build. An idea, not a decision |
 
 Read in that order. To decide what happens next, read 04 and 05 only.
 
