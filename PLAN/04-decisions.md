@@ -33,6 +33,7 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-23 | When does memory get distilled — a clock, or a phase boundary? | **A phase boundary**: `close(plan)` any time, `close(do)` only at an `akai freeze` record. Code citations are minted only against a frozen commit | 4 | decided |
 | D-24 | How do you know a repository uses AKAI? | **`.akai/store.json`, discovered upward like `git`**. `notes/` or a stray `.akai/` is not a marker | 2 | decided |
 | D-25 | What happens when a chat turn contains a secret? | **Write it verbatim, hold it as `quarantined`, and let a person resolve it — redact with a visible marker, or keep it on the record** | 3 | decided |
+| D-26 | Is memory shared between people? | **No: memory is personal, notes are shared.** `.akai/traces/` is never committed; a `trace:` citation is personal and is `TRACE-LOCAL` everywhere else | 3 | decided |
 
 **Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
 
@@ -446,9 +447,10 @@ akai status (akai/1) — verdict: OK
 The descriptor is optional for a store that is only ever driven with explicit paths; it is required for the
 store to be *findable*. That is why it is a marker and not a config file.
 
-Consequence, and the reason this is a decision rather than a convenience: traces must be committed, or a
-clone has `BROKEN-CITE` for every note. Committing traces means committing the conversation, so the ingest
-path must refuse secrets and redact before write. That precondition is part of accepting this marker.
+Consequence, and the reason this is a decision rather than a convenience: **the marker is committed, the
+memory is not.** `.akai/traces/` is the conversation and stays on the machine that recorded it (D-26); only
+the marker, the freezes and the notes travel. The line below that said traces must be committed was wrong and
+is superseded.
 
 This supersedes the line in 13 §9 that said v1 would have no store descriptor: the reason given there ("a
 manifest would break `lint --docs paper`") was wrong — explicit paths take precedence, so it breaks nothing.
@@ -505,3 +507,50 @@ This adds one enum value (`quarantined`) and four optional fields (`secret`, `re
 `secret_review`). Strictly, a new enum value is a v2-grade change; v1 has no installed base outside this
 repository, so it is taken into v1 and recorded here rather than discovered later. Once a store exists in the
 wild, the same change is `akai/2`.
+
+## D-26 Memory is personal, knowledge is shared
+
+Decided (user, 2026-12-02). AKAI has no shared memory today, and should not pretend to: each person keeps
+their own conversation on their own machine, and what a team shares is the **notes**.
+
+| Artifact | Shared? | Why |
+|---|---|---|
+| `notes/` | **yes**, reviewed in a PR | it is the knowledge: the distilled claim, with its citations |
+| `.akai/traces/` | **never** | it is the conversation, and a secret committed once cannot be removed |
+| `.akai/store.json` | yes | the marker (D-24) |
+| `.akai/freezes.jsonl` | yes | `code:<sha>` citations resolve against it |
+| `.akai/proposed/` | no | working state |
+
+This reverses the sentence in D-24 that said traces must be committed to avoid `BROKEN-CITE`. That sentence
+was right about citations and wrong about safety, which is the wrong order.
+
+### What a citation means now
+
+`trace:<id>` points at a **personal** record. It resolves on the machine that wrote it, and on any other
+machine it is `TRACE-LOCAL` (info): "this claim rests on a private record you cannot read". Not an error —
+absence is the normal case, not damage. `doc:` and `code:` are the opposite: anyone with the repository can
+check them, so a missing one is still `BROKEN-CITE` (block).
+
+The consequence is a rule about what a note must contain: **the note has to stand on its own**, because for
+every other person the trace does not exist. A note whose only support is a trace is a note that says "one
+person heard this on 2026-12-01" — which is exactly what `authority: human` means.
+
+### Where the leak actually is
+
+Not git. `close` reads a trace and writes a note, and the note *is* committed; the demo does it by hand and
+the demo copies the turn into the body. So the path a secret takes is **trace → note → git**, and D-25's
+quarantine sits on that path: `close` never distils a trace that is not `live`.
+
+### The hole this leaves, and when to close it
+
+Without a shared record of trace ids, a typo (`trace:trc_abc123` when the id is `trc_abc12f`) looks exactly
+like a colleague's private record. Both are `TRACE-LOCAL`. That is acceptable while a store has one author.
+
+When a notes repository is shared by more than one person, the fix is a committed **ledger**: one line per
+trace with `{id, ts, actor, role, subject}` and no text. An id in the ledger is someone's record
+(`TRACE-LOCAL`); an id in neither is a typo (`BROKEN-CITE`). The ledger is deliberately not built yet: it
+solves a problem that does not exist until there is a second author.
+
+Rejected: committing a hash of the text. A hash of a short turn is brute-forced in seconds, so it is a leak
+dressed as a checksum. Rejected: committing traces and relying on the secret detector — eight patterns
+missing one key is not a risk worth taking with a permanent record.

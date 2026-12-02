@@ -294,6 +294,7 @@ def setup() -> None:
         "format": 1, "project": PROJ.name, "notes": "notes", "docs": ["docs"],
         "traces": ".akai/traces", "freezes": ".akai/freezes.jsonl",
         "created_at": "2026-12-01T09:00:00Z"}, indent=2) + "\n")
+    (PROJ / ".akai/.gitignore").write_text("traces/\nproposed/\n")   # D-26: memory stays local
     print(f"  repo {PROJ.name}: 2 file, HEAD {run('git', 'rev-parse', '--short', 'HEAD')}")
     print("  .akai/store.json đánh dấu repo này dùng AKAI (D-24)")
     print("  notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ")

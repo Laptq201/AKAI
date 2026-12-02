@@ -34,6 +34,7 @@ SEVERITY = {
     "DOC-MISSING": "block",
     "CITATION-GONE": "block",
     "QUARANTINED": "block",
+    "TRACE-LOCAL": "info",
     "UNREDACTED": "block",
     "DOC-CHANGED": "warn",
     "CODE-CHANGED": "warn",
@@ -447,9 +448,13 @@ def lint_notes(root: Path, notes_dir: Path, traces: dict[str, dict] | None = Non
             elif kind == "trace":
                 t = (traces or {}).get(rest)
                 if not t:
-                    out.append(finding(n["_id"], rel, "BROKEN-CITE",
-                                       f"trace:{rest} not found in any trace store",
-                                       "restore the trace, or re-derive the note", **ev))
+                    # A trace is a personal record (D-26): absence here is the normal case,
+                    # not a broken citation. The note is what other machines get.
+                    out.append(finding(n["_id"], rel, "TRACE-LOCAL",
+                                       f"trace:{rest} is not in this machine's trace store; "
+                                       "traces are personal and never committed",
+                                       "none: the note stands on its own; the raw turn is on the author's machine",
+                                       **ev))
                 elif t.get("text_state") == "quarantined":
                     out.append(finding(n["_id"], rel, "QUARANTINED",
                                        f"trace:{rest} is held for secret review, so it cannot back a claim",

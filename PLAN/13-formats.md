@@ -77,14 +77,17 @@ akai status (akai/1) — verdict: OK
 | `.akai/store.json` | **yes** | it is the marker; a clone must be recognisable |
 | `.akai/.gitignore` | **yes** | ignores `proposed/` for everyone |
 | `notes/` | **yes** | reviewed in a pull request |
-| `.akai/traces/` | **yes** | without it a clone has `BROKEN-CITE` for every note |
+| `.akai/traces/` | **never** | it is the conversation. A secret committed once cannot be removed (D-26) |
 | `.akai/freezes.jsonl` | **yes** | `code:<sha>` citations resolve against it |
 | `.akai/proposed/` | **no** | working state, not history |
 | `.akai/applied/` | optional | commit it if you want an audit trail of accepted batches |
 
-Committing traces means committing the conversation. A turn that carries a credential is therefore written
-verbatim and **held** (`quarantined`, §2.1) until a person redacts it or accepts it on the record. Nothing is
-dropped and nothing is silently rewritten.
+Traces stay on the machine that recorded them (**D-26**). What travels is the note, not the conversation, so
+a clone has no traces and that is normal: `check` reports `TRACE-LOCAL` (info), not `BROKEN-CITE`.
+
+The leak path is therefore not git but **distillation**: `close` reads a trace and writes a note, and notes
+*are* committed. A turn that carries a credential is written verbatim and **held** (`quarantined`, §2.1);
+`close` never distils a held trace. Nothing is dropped and nothing is silently rewritten.
 
 `notes/` is the only directory that requires frontmatter. Every other `*.md` in a project (`PLAN/`, `docs/`,
 `paper/`) is a **document**: hashed, cited, never governed (10 §0).
@@ -247,6 +250,11 @@ Frozen in 09 §5. Repeated here because `sources` is where it is enforced:
 code:<commit>#<path>        doc:<path>@sha256:<12 hex>
 trace:<trace_id>            ext:<url>@sha256:<12 hex>   (group 4, deferred)
 ```
+
+A `trace:` citation points at a **personal** record, not at a shared file. It resolves on the machine that
+wrote it and is `TRACE-LOCAL` (info) everywhere else; it is never `BROKEN-CITE`, because absence is the normal
+case rather than damage. A `doc:` or `code:` citation is the opposite: anyone with the repository can check it,
+so a missing one is an error.
 
 A `doc:` citation must carry the hash, and a citation that does not match its own shape is `BAD-FORMAT`,
 not `BROKEN-CITE`: a citation the tool cannot parse cannot be checked.

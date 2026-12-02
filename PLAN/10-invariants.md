@@ -43,6 +43,7 @@ not change the verdict.
 | `DOC-MISSING` | block | a cited document no longer exists | human | no |
 | `CITATION-GONE` | block | a cited trace expired; its text is gone | human re-verifies | no |
 | `QUARANTINED` | block | a trace is held for secret review, or a note cites one | human reviews | no |
+| `TRACE-LOCAL` | info | the cited trace is not in this machine's store | none | yes |
 | `UNREDACTED` | block | a live trace matches a secret pattern with no `keep` on record | human reviews | no |
 | `DOC-CHANGED` | warn | the document's `sha256` differs from the cited one | human re-reads, then re-derives | propose only |
 | `CODE-CHANGED` | warn | `HEAD` differs from `verified_by` and a cited file changed | re-derive with AOI | yes, via AOI |

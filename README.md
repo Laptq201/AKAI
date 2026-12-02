@@ -34,7 +34,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 | [PLAN/07-reference-zero-mem.md](PLAN/07-reference-zero-mem.md) | Reading note on the Zero-Mem paper |
 | [PLAN/08-direction-zero-mem-jev-mem.md](PLAN/08-direction-zero-mem-jev-mem.md) | The direction: Zero-Mem retrieval, Jev-Mem control, a state layer |
 | [PLAN/09-json-contract.md](PLAN/09-json-contract.md) | Contract `akai/1`: envelope, verdict, exit codes, citations, client duties |
-| [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 18 signals, state machine |
+| [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 19 signals, state machine |
 | [PLAN/11-donors.md](PLAN/11-donors.md) | What AKAI takes from CROW, Jev-Mem and Zero-Mem, and under which licence |
 | [PLAN/12-lifecycle.md](PLAN/12-lifecycle.md) | One project, fifteen steps: the whole loop, with real output |
 | [PLAN/13-formats.md](PLAN/13-formats.md) | The formats, frozen at v1: trace, note, freeze, proposal batch |

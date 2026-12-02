@@ -318,7 +318,7 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 
 | Piece | Status |
 |---|---|
-| files on disk, hashes, commits, trace store | real |
+| files on disk, hashes, commits, trace store | real; the trace store is local, never committed (D-26) |
 | `quarantine`, and the redaction in step 14 | real, in `akai.py` |
 | every verdict and signal in §2 | real, computed by `akai.py` |
 | `close`, `ask`, `resolve` | ~60 lines in the demo; the contract output is what P1 must produce |
@@ -332,7 +332,7 @@ Running the walkthrough required four signals that were already specified in `10
 | `BROKEN-CITE`, `CITATION-GONE` | a `trace:` citation could not be checked |
 | `NEW-EVIDENCE` | a newer trace on the same `subject` had to surface before `close` runs |
 | `CODE-CHANGED` (overlap) | the old code warned on any HEAD move and mis-parsed `code:<sha>#<path>` |
-| `QUARANTINED`, `UNREDACTED` | committing traces means committing the conversation (D-25) |
+| `QUARANTINED`, `UNREDACTED` | a secret must not reach a note, and notes are committed (D-25) |
 
 Both are now implemented and covered by the walkthrough; neither was a behaviour change to the rules.
 

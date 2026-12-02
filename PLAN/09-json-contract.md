@@ -114,6 +114,7 @@ Fixed names. Adding one is a contract change.
 | `DOC-MISSING` | block | a cited doc no longer exists |
 | `CITATION-GONE` | block | a cited trace was expired; text is gone |
 | `QUARANTINED` | block | a trace is held for secret review, or a note cites one |
+| `TRACE-LOCAL` | info | the cited trace is not on this machine; traces are personal (D-26) |
 | `UNREDACTED` | block | a live trace still matches a secret pattern and no human accepted it |
 | `DOC-CHANGED` | warn | doc hash differs from the one the note cited |
 | `CODE-CHANGED` | warn | commit differs from `verified_by` |

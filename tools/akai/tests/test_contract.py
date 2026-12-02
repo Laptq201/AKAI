@@ -279,6 +279,31 @@ class TestSecrets(unittest.TestCase):
             self.assertIn("cannot back a claim", " ".join(f["why"] for f in env["findings"]))
 
 
+class TestPersonalMemory(unittest.TestCase):
+    """D-26: traces are personal. A note citing one is not broken on another machine."""
+
+    def test_a_trace_that_is_not_here_is_info_not_block(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".akai/traces").mkdir(parents=True)
+            (root / "notes").mkdir()
+            (root / ".akai/store.json").write_text(json.dumps(
+                {"format": 1, "project": "demo", "notes": "notes", "traces": ".akai/traces"}))
+            (root / "notes/note_a.md").write_text(
+                "---\nformat: 1\nid: note_a\nkey: deploy.platform\ntype: fact\nstate: unverified\n"
+                "authority: human\nvalid_from: 2026-12-01\ncreated_at: 2026-12-01T00:00:00Z\n"
+                "sources:\n  - trace:trc_ffffffff\n---\n\nDeploy o CMC.\n")
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual((code, env["verdict"]), (0, "ok"), env["findings"])
+            f = [x for x in env["findings"] if x["signal"] == "TRACE-LOCAL"]
+            self.assertEqual(len(f), 1)
+            self.assertEqual(f[0]["severity"], "info")
+
+    def test_this_store_does_not_commit_its_traces(self):
+        ignores = (ROOT / ".akai/.gitignore").read_text()
+        self.assertIn("traces/", ignores)
+
+
 class TestArtifacts(unittest.TestCase):
     def test_traces_match_format_1(self):
         for f in (FIXTURES / ".akai/traces").glob("*.jsonl"):
