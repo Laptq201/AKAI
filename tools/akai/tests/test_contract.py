@@ -304,6 +304,148 @@ class TestPersonalMemory(unittest.TestCase):
         self.assertIn("traces/", ignores)
 
 
+def build_ask_store(root: Path) -> None:
+    """A store shaped like a real one: a decision, a fact, a conflict, a block, a warn."""
+    notes, docs = root / "notes", root / "docs"
+    notes.mkdir(parents=True)
+    docs.mkdir()
+    (docs / "deploy.md").write_text("Deploy: CMC Cloud, region HCM.\n")
+    (docs / "retry.md").write_text("Retry: 3 lần.\n")
+    (docs / "cache.md").write_text("Cache TTL: 60 giây.\n")
+    (docs / "ci.md").write_text("CI: 4 job.\n")
+
+    def sha(name: str) -> str:
+        import hashlib
+        return hashlib.sha256((docs / name).read_bytes()).hexdigest()[:12]
+
+    def note(nid: str, key: str, kind: str, body: str, sources: list[str],
+             state: str = "active", authority: str = "human") -> None:
+        (notes / f"{nid}.md").write_text(
+            "---\nformat: 1\n" f"id: {nid}\nkey: {key}\ntype: {kind}\nstate: {state}\n"
+            "valid_from: 2026-12-02\ncreated_at: 2026-12-02T00:00:00Z\nvalid_to: null\n"
+            "supersedes: []\nsuperseded_by: null\n" f"authority: {authority}\n"
+            "sources:\n" + "".join(f"  - {x}\n" for x in sources) +
+            "confidence: 1.0\nlast_verified: 2026-12-02\nverified_by: manual\n---\n" + body + "\n")
+
+    note("note_10-deploy", "deploy.platform", "decision",
+         "Deploy chạy trên CMC Cloud, không phải Fly.io, vì dữ liệu phải ở VN.",
+         [f"doc:docs/deploy.md@sha256:{sha('deploy.md')}"])
+    note("note_11-retry", "retry.policy", "fact",
+         "CI retry 3 lần.", [f"doc:docs/retry.md@sha256:{sha('retry.md')}"])
+    note("note_12-cache-60", "cache.ttl", "fact",
+         "Cache TTL là 60 giây.", [f"doc:docs/cache.md@sha256:{sha('cache.md')}"])
+    note("note_13-cache-300", "cache.ttl", "fact",
+         "Cache TTL là 300 giây.", [f"doc:docs/cache.md@sha256:{sha('cache.md')}"])
+    note("note_14-auth", "auth.token", "fact",
+         "Token sống 15 phút.", ["doc:docs/missing.md@sha256:deadbeefdead"])
+    note("note_15-ci", "ci.pipeline", "fact",
+         "CI có 4 job.", ["doc:docs/ci.md@sha256:000000000000", "trace:trc_aaaaaaaa1111"])
+    note("note_16-search", "search.engine", "fact",
+         "Tìm kiếm dùng FTS5.", [], state="unverified", authority="chat")
+
+
+class TestAsk(unittest.TestCase):
+    """PLAN/14: the gate, the route, and the promise that no model is on the lookup path."""
+
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.root = Path(self._d.name)
+        build_ask_store(self.root)
+        self.aliases = self.root / ".akai/aliases.jsonl"
+        self.aliases.parent.mkdir()
+
+    def tearDown(self):
+        self._d.cleanup()
+
+    def ask(self, q: str, *extra: str) -> tuple[int, dict]:
+        return run("ask", q, "--root", str(self.root),
+                   "--notes", str(self.root / "notes"), "--aliases", str(self.aliases), *extra)
+
+    def alias(self, q: str, key: str) -> None:
+        self.aliases.write_text(json.dumps({"h": akai.question_hash(q), "key": key}) + "\n")
+
+    def test_tier0_copies_the_note(self):
+        code, env = self.ask("deploy chạy ở đâu?")
+        self.assertEqual((code, env["verdict"], env["ask"]["tier"]), (0, "ok", 0))
+        body = (self.root / "notes/note_10-deploy.md").read_text()
+        self.assertIn(env["answer"], body, "tier 0 must copy, not generate")
+        self.assertEqual(env["citations"][0], "note:note_10-deploy")
+        self.assertTrue(env["citations"][1].startswith("doc:docs/deploy.md@sha256:"))
+
+    def test_tier0_is_byte_identical(self):
+        _, a = self.ask("deploy chạy ở đâu?")
+        _, b = self.ask("deploy chạy ở đâu?")
+        for e in (a, b):
+            e.pop("generated_at")
+        self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
+
+    def test_warn_serves_with_caveats(self):
+        code, env = self.ask("CI có mấy job?")
+        self.assertEqual((code, env["verdict"]), (1, "warn"))
+        signals = {c.split(":", 1)[0] for c in env["caveats"]}
+        self.assertIn("DOC-CHANGED", signals)
+        self.assertIn("TRACE-LOCAL", signals, "a personal trace is a caveat, never a block")
+        self.assertTrue(env["answer"])
+
+    def test_alias_routes_a_paraphrase(self):
+        q = "hệ thống chạy trên hạ tầng nào?"
+        self.assertEqual(self.ask(q)[1]["ask"]["routed_by"], "none")
+        self.alias(q, "deploy.platform")
+        code, env = self.ask(q)
+        self.assertEqual((code, env["ask"]["routed_by"], env["ask"]["tier"]), (0, "alias", 0))
+
+    def test_ambiguous_route_refuses(self):
+        code, env = self.ask("cache và ci chạy thế nào?")
+        self.assertEqual((code, env["ask"]["tier"], env["verdict"]), (2, 2, "block"))
+        self.assertIn("ROUTE-UNCONFIRMED", env["caveats"][0])
+        self.assertEqual(env["withheld"], [], "a route refusal withholds no note")
+
+    def test_no_key_refuses(self):
+        code, env = self.ask("màu logo là gì?")
+        self.assertEqual(code, 2)
+        self.assertIn("ROUTE-UNCONFIRMED", env["caveats"][0])
+
+    def test_no_active_note_refuses(self):
+        code, env = self.ask("search dùng engine nào?")
+        self.assertEqual((code, env["ask"]["key"]), (2, "search.engine"))
+        self.assertIn("NO-EVIDENCE", env["caveats"][0])
+
+    def test_conflict_withholds_every_contender(self):
+        code, env = self.ask("cache TTL là bao nhiêu?")
+        self.assertEqual(code, 2)
+        self.assertIn("CONFLICT", env["caveats"][0])
+        self.assertEqual({w["id"] for w in env["withheld"]},
+                         {"note_12-cache-60", "note_13-cache-300"})
+
+    def test_block_finding_withholds_the_note(self):
+        code, env = self.ask("token sống bao lâu?")
+        self.assertEqual(code, 2)
+        self.assertIn("DOC-MISSING", env["caveats"][0])
+        self.assertEqual([w["id"] for w in env["withheld"]], ["note_14-auth"])
+
+    def test_judgement_is_tier1(self):
+        code, env = self.ask("nên dùng retry 3 hay 5 lần?")
+        self.assertEqual((code, env["ask"]["tier"]), (2, 1))
+        self.assertIn("COMPOSE-NOT-IMPLEMENTED", env["caveats"][0])
+
+    def test_why_on_a_fact_is_tier1(self):
+        code, env = self.ask("tại sao retry 3 lần?")
+        self.assertEqual((code, env["ask"]["tier"]), (2, 1))
+        self.assertIsNone(env["answer"])
+
+    def test_why_on_a_decision_is_tier0(self):
+        code, env = self.ask("tại sao deploy ở CMC Cloud?")
+        self.assertEqual((code, env["ask"]["tier"]), (0, 0))
+        self.assertIn("vì", env["answer"])
+
+    def test_every_caveat_starts_with_a_known_signal(self):
+        for q in ("deploy chạy ở đâu?", "CI có mấy job?", "cache TTL là bao nhiêu?",
+                  "token sống bao lâu?", "màu logo là gì?", "tại sao retry 3 lần?"):
+            _, env = self.ask(q)
+            for c in env["caveats"]:
+                self.assertIn(c.split(":", 1)[0], akai.SEVERITY, f"{q}: {c}")
+
+
 class TestArtifacts(unittest.TestCase):
     def test_traces_match_format_1(self):
         for f in (FIXTURES / ".akai/traces").glob("*.jsonl"):

@@ -19,7 +19,7 @@ working, what happens, in what order, and who does it?**
 | feature is final | `akai freeze` | record `{feature, sha}` in the store | 0 |
 | feature is final | `close --phase do` | attach `code:<sha>#path`, propose one batch | ~1 pass |
 | when a note is proposed | `resolve` | **human** flips the state | 0 |
-| every question | `ask` | route → lint → answer | 1 generation |
+| every question | `ask` | route → gate → serve the note, or refuse | **0** at tier 0 and 2; 1 generation at tier 1 |
 | every commit / MR | `lint --strict` | CI gate | 0 |
 | on a contradiction | gate | refuses, waits for a human | 0 |
 | day 30 | `expire` | drop verbatim text of uncited traces | 0 |
@@ -321,7 +321,8 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 | files on disk, hashes, commits, trace store | real; the trace store is local, never committed (D-26) |
 | `quarantine`, and the redaction in step 14 | real, in `akai.py` |
 | every verdict and signal in §2 | real, computed by `akai.py` |
-| `close`, `ask`, `resolve` | ~60 lines in the demo; the contract output is what P1 must produce |
+| `ask` in steps 4, 6, 8, 12, 13 | **real** — the command itself, tiers 0 and 2 ([14](14-ask.md)) |
+| `close`, `resolve` | ~60 lines in the demo; the contract output is what P3 must produce |
 | `freeze`, `close --phase do`, batch `resolve` | **not implemented, not in the demo** (D-23). The demo closes at day end, the fallback rhythm |
 
 Running the walkthrough required four signals that were already specified in `10-invariants.md`:
@@ -358,4 +359,5 @@ It writes a throwaway git repo and store, and prints the transcript in §2. The 
 ## 7. Cost model, in one line
 
 > Retrieve and verify cost nothing; only **phrasing the answer** costs tokens, and it happens after the
-> evidence has already been chosen.
+> evidence has already been chosen. A lookup is answered by copying the note, so it costs **0** — measured at
+> 51 tokens of context against 2,400 for replaying 40 turns ([14](14-ask.md) §8).

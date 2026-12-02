@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,6 +45,10 @@ SEVERITY = {
     "DANGLING": "warn",
     "ATTESTED": "info",
     "UNCLASSIFIED": "info",
+    # Raised by `ask`, never by `lint`: the three reasons a question gets no answer (PLAN/14 §1).
+    "ROUTE-UNCONFIRMED": "block",
+    "NO-EVIDENCE": "block",
+    "COMPOSE-NOT-IMPLEMENTED": "block",
 }
 STATES = {"active", "superseded", "archived", "deleted", "unverified"}
 TYPES = {"decision", "fact", "preference", "reference", "proposal", "question"}
@@ -131,6 +136,7 @@ def envelope(command: str, **kw) -> dict:
         "caveats": [],
         "withheld": [],
         "store": None,
+        "ask": None,
         "error": None,
         "next_actions": [],
     }
@@ -684,7 +690,232 @@ def cmd_quarantine(args) -> int:
     return 0
 
 
+
+# ----------------------------------------------------------------- ask
+# PLAN/14. Three tiers, and only one of them is allowed to call a model. Tier 0 copies a
+# paragraph out of a note; tier 2 refuses; tier 1 (composition) is not in P1.
+#
+# Words are stored already normalised (no diacritics, lower case): every comparison below is
+# against normalise(question), so the lists and the question live in the same shape.
+WHY_WORDS = ("tai sao", "vi sao", "why", "ly do")
+CHOICE_WORDS = ("nen chon", "so sanh", "hay hon", "tot hon", "which", "trade off", "tradeoff", "nen dung")
+
+
+def normalise(text: str) -> str:
+    """Case, diacritics and punctuation out. The shape both the hash and the word match want."""
+    s = unicodedata.normalize("NFKD", text or "")
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = s.replace("\u0111", "d").replace("\u0110", "D")
+    s = re.sub(r"[^\w\s]", " ", s.lower())
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def question_hash(text: str) -> str:
+    return hashlib.sha256(normalise(text).encode()).hexdigest()[:16]
+
+
+def load_aliases(path: Path) -> dict[str, str]:
+    """h -> key. The table an LLM fills in at close and a human approves (PLAN/14 §2)."""
+    out: dict[str, str] = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            o = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and o.get("h") and o.get("key"):
+            out[o["h"]] = o["key"]
+    return out
+
+
+def route(question: str, keys: list[str], aliases: dict[str, str]) -> tuple[str | None, str]:
+    """A seam, not a policy: rules today, an LLM at close tomorrow, same return shape.
+
+    Returns (key, how) with how in {alias, rule, ambiguous, none}. The rule scores a key by
+    how many of its namespace segments appear in the question, and takes a unique maximum.
+    A tie is a refusal, never a coin flip: two plausible keys mean the question is underspecified.
+    """
+    h = question_hash(question)
+    if h in aliases and aliases[h] in keys:
+        return aliases[h], "alias"
+    words = set(normalise(question).split())
+    score = {k: sum(1 for seg in k.split(".") if seg in words) for k in keys}
+    best = max(score.values(), default=0)
+    if best == 0:
+        return None, "none"
+    winners = sorted(k for k, v in score.items() if v == best)
+    if len(winners) == 1:
+        return winners[0], "rule"
+    return None, "ambiguous"
+
+
+def first_paragraph(body: str) -> str:
+    """The claim, verbatim. No sentence is chosen, no word is changed: a slice, not a summary.
+
+    The convention the notes already follow is that the first paragraph answers "what is it".
+    Tier 0 may only copy; if the answer is not in this slice, the question goes to tier 1.
+    """
+    out: list[str] = []
+    for line in (body or "").splitlines():
+        if line.strip():
+            out.append(line.rstrip())
+        elif out:
+            break
+    return "\n".join(out).strip()
+
+
+def cmd_ask(args) -> int:
+    root = Path(args.root).resolve()
+    store: dict = {}
+    notes_dirs, trace_dirs = list(args.notes), list(args.traces)
+    if not notes_dirs:
+        try:
+            found = find_store(root)
+        except StoreError as e:
+            print(json.dumps(fail("ask", "STORE_INVALID", str(e), "fix .akai/store.json"),
+                             ensure_ascii=False))
+            return 3
+        if found:
+            root, store, _ = found
+            notes_dirs = [store.get("notes", "notes")]
+            trace_dirs = trace_dirs or [store.get("traces", ".akai/traces")]
+    if not notes_dirs:
+        print(json.dumps(fail("ask", "USAGE", "no notes directory",
+                              "pass --notes <dir>, or create a store"), ensure_ascii=False))
+        return 3
+    alias_path = Path(args.aliases) if args.aliases else root / store.get("aliases", ".akai/aliases.jsonl")
+
+    notes: list[dict] = []
+    findings: list[dict] = []
+    scope: list[dict] = []
+    traces, trace_findings = load_traces(trace_dirs, root)
+    for d in notes_dirs:
+        p = (root / d).resolve()
+        if not p.exists():
+            print(json.dumps(fail("ask", "NOT_FOUND", f"--notes {d} does not exist", "check the path"),
+                             ensure_ascii=False))
+            return 3
+        fs, _ = lint_notes(root, p, traces)
+        findings += fs
+        files = sorted(p.rglob("*.md"))
+        scope.append({"path": d, "kind": "notes", "files": len(files)})
+        for f in files:
+            n = parse_note(f)
+            n["_path"], n["_id"] = f, f.stem
+            n["_rel"] = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
+            notes.append(n)
+    findings += trace_findings
+
+    keys = sorted({n["key"] for n in notes if n.get("key")})
+    key, how = route(args.question, keys, load_aliases(alias_path))
+
+    # The gate. Default is refusal: a tier is earned, never assumed.
+    verdict, tier, answer = "block", 2, None
+    citations: list[str] = []
+    caveats: list[str] = []
+    withheld: list[dict] = []
+    actions: list[dict] = []
+
+    if not key:
+        why = ("two keys match equally; a human has to say which"
+               if how == "ambiguous" else "no key matches the question")
+        caveats.append(f"ROUTE-UNCONFIRMED: {why}")
+        actions.append({"command": "akai close --phase plan",
+                        "why": "an LLM may propose an alias at close; a human approves it"})
+    else:
+        active = [n for n in notes if n.get("key") == key and n.get("state") == "active"]
+        if not active:
+            caveats.append(f"NO-EVIDENCE: no active note on {key}")
+            actions.append({"command": "akai close --phase plan",
+                            "why": "distil a note from the traces before answering this"})
+        elif len(active) > 1:
+            caveats.append(f"CONFLICT: {len(active)} active notes on {key}; a human picks the survivor")
+            withheld = [{"id": n["_id"], "why": "CONFLICT"} for n in active]
+            actions.append({"command": "akai resolve --key " + key,
+                            "why": "one key, one active note; the tool proposes, a human confirms"})
+        else:
+            n = active[0]
+            nf = [f for f in findings if f["path"] == n["_rel"]]
+            blocks = [f for f in nf if f["severity"] == "block"]
+            body = first_paragraph(n.get("body") or "")
+            if blocks:
+                caveats += [f"{f['signal']}: {f['why']}" for f in blocks]
+                withheld = [{"id": n["_id"], "why": f["signal"]} for f in blocks]
+            elif not body:
+                caveats.append(f"NO-EVIDENCE: {n['_id']} has no body to copy")
+                withheld = [{"id": n["_id"], "why": "NO-EVIDENCE"}]
+            else:
+                q = normalise(args.question)
+                judgement = [w for w in CHOICE_WORDS if w in q]
+                reason = [w for w in WHY_WORDS if w in q]
+                if judgement or (reason and n.get("type") != "decision"):
+                    # Tier 1. The note is good; the question needs a sentence that is not in
+                    # the note. P1 refuses instead of composing, so the refusal is honest.
+                    tier = 1
+                    caveats.append("COMPOSE-NOT-IMPLEMENTED: the note answers a different question "
+                                   "than the one asked; P1 refuses rather than paraphrases")
+                    actions.append({"command": "akai ask --compose (P2)",
+                                    "why": "this needs one generated answer over the note, not a lookup"})
+                else:
+                    answer = body
+                    citations = [f"note:{n['_id']}"] + list(n.get("sources") or [])
+                    warns = [f for f in nf if f["severity"] == "warn"]
+                    infos = [f for f in nf if f["severity"] == "info"]
+                    caveats = [f"{f['signal']}: {f['why']}" for f in warns + infos]
+                    verdict, tier = ("warn" if warns else "ok"), 0
+
+    def count(sev: str) -> int:
+        return sum(1 for c in caveats if SEVERITY.get(c.split(":", 1)[0]) == sev)
+
+    env = envelope(
+        "ask", verdict=verdict, scope=scope,
+        answer=answer, citations=citations, caveats=caveats, withheld=withheld,
+        ask={"tier": tier, "key": key, "routed_by": how, "question": args.question},
+        summary={"notes": len(notes), "docs": 0, "servable": 1 if answer else 0,
+                 "warn": count("warn"), "block": count("block"), "info": count("info"),
+                 "signals": 0},
+        next_actions=actions,
+    )
+    if args.text:
+        print(render_ask(env, args.question))
+    else:
+        print(json.dumps(env, ensure_ascii=False, indent=2))
+    return EXIT[verdict]
+
+
 # ----------------------------------------------------------------- output
+
+TIER_NAME = {0: "serve (0 tokens, no model)", 1: "compose (one model call)",
+             2: "refuse (0 tokens, no model)"}
+
+
+def render_ask(env: dict, question: str) -> str:
+    a = env["ask"] or {}
+    lines = [f"akai ask ({env['contract']}) — verdict: {env['verdict'].upper()}"
+             f"   tier {a.get('tier')}: {TIER_NAME.get(a.get('tier'), '?')}"]
+    lines.append(f"  question  {question}")
+    lines.append(f"  route     {a.get('key') or '-'}   ({a.get('routed_by')})")
+    if env["answer"]:
+        for i, ln in enumerate(env["answer"].splitlines()):
+            lines.append(("  answer    " if i == 0 else "            ") + ln)
+    else:
+        lines.append("  answer    (withheld)")
+    for c in env["citations"]:
+        lines.append(f"  cite      {c}")
+    for w in env["withheld"]:
+        lines.append(f"  withheld  {w['id']}  ({w['why']})")
+    for c in env["caveats"]:
+        lines.append(f"  caveat    {c}")
+    for n in env["next_actions"]:
+        lines.append(f"  next      {n['command']}")
+        lines.append(f"            {n['why']}")
+    return "\n".join(lines)
+
+
 def render_text(env: dict, max_findings: int = 50) -> str:
     lines = []
     v = env["verdict"]
@@ -741,7 +972,15 @@ def main(argv: list[str]) -> int:
     qp.add_argument("--root", default=".")
     qp.add_argument("--text", action="store_true")
 
-    for name in ("ask", "close", "resolve"):
+    ap_ = sub.add_parser("ask", help="answer from the notes, or refuse")
+    ap_.add_argument("question", help="the question, in quotes")
+    ap_.add_argument("--root", default=".")
+    ap_.add_argument("--notes", action="append", default=[])
+    ap_.add_argument("--traces", action="append", default=[])
+    ap_.add_argument("--aliases", default="", help="path to aliases.jsonl; default from the store")
+    ap_.add_argument("--text", action="store_true")
+
+    for name in ("close", "resolve"):
         sub.add_parser(name, help=f"not implemented in {VERSION}")
     sub.add_parser("version")
 
@@ -784,6 +1023,9 @@ def main(argv: list[str]) -> int:
         else:
             print(json.dumps(env, ensure_ascii=False, indent=2))
         return 0
+
+    if args.cmd == "ask":
+        return cmd_ask(args)
 
     if args.cmd == "quarantine":
         if args.redact and args.keep:

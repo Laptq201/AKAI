@@ -25,8 +25,9 @@ connection explicit before anything is built.
 | [09-json-contract.md](09-json-contract.md) | Contract `akai/1`: envelope, verdict, exit codes, citation grammar, signal list, client obligations |
 | [10-invariants.md](10-invariants.md) | The rules `check` enforces. A behaviour change starts here, not in the code |
 | [11-donors.md](11-donors.md) | CROW, Jev-Mem and Zero-Mem: which idea becomes which module, and the licence line |
-| [12-lifecycle.md](12-lifecycle.md) | One project, fifteen steps, run end to end against the real tool |
-| [13-formats.md](13-formats.md) | The on-disk and on-wire shapes, frozen at v1: trace, note, freeze, batch |
+| [12-lifecycle.md](12-lifecycle.md) | One project, sixteen steps, run end to end against the real tool |
+| [13-formats.md](13-formats.md) | The on-disk and on-wire shapes, frozen at v1: trace, note, freeze, batch, alias |
+| [14-ask.md](14-ask.md) | The read path: three tiers, the route, and the one tier that may call a model |
 
 Read in that order. To decide what happens next, read 04 and 05 only.
 

@@ -54,8 +54,9 @@ Field rules:
 | `findings` | array | `lint` payload; empty for `ask` |
 | `answer` | string or null | `ask` payload; null on `lint` and on `block` |
 | `citations` | array of refs | every claim in `answer` must be covered by one |
-| `caveats` | array of strings | warn-level issues **that affect this answer** |
+| `caveats` | array of strings | issues **that affect this answer**: `"<SIGNAL>: <why>"`. On a refusal the first one is the reason |
 | `withheld` | array | notes not served, with the reason |
+| `ask` | object or null | `ask` payload: `{tier, key, routed_by, question}`. Null elsewhere |
 | `store` | object or null | `status` payload: root, file, format, project, counts. Null elsewhere |
 | `error` | object or null | `{ "code", "message", "fix" }` |
 | `next_actions` | array | `{ "command", "why" }`, highest value first |
@@ -124,6 +125,12 @@ Fixed names. Adding one is a contract change.
 | `UNTRACKED-VENDOR` | warn | a file under `vendor/` has no line in `PROVENANCE.md` |
 | `ATTESTED` | info | `authority: human-attested`; always shown as a caveat |
 | `UNCLASSIFIED` | info | a file in a docs root, hashed as evidence, not a note |
+| `ROUTE-UNCONFIRMED` | block | `ask` could not map the question to one key: no match, or a tie |
+| `NO-EVIDENCE` | block | `ask` routed to a key with no `active` note (or an empty body) |
+| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer; P1 refuses |
+
+The last three are raised only by `ask`, never by `lint`: they are reasons a question gets no answer
+([14](14-ask.md) §2, §6). They are values, not fields, so they follow the additive rule below.
 
 Severity is fixed per signal. A command may omit a signal it does not compute, but may never change its
 severity.

@@ -41,6 +41,7 @@ and proves nothing; a stray `.akai/` without this file proves nothing either.
   "docs": ["PLAN", "docs"],
   "traces": ".akai/traces",
   "freezes": ".akai/freezes.jsonl",
+  "aliases": ".akai/aliases.jsonl",
   "created_at": "2026-12-01T09:00:00Z"
 }
 ```
@@ -53,6 +54,7 @@ and proves nothing; a stray `.akai/` without this file proves nothing either.
 | `docs` | list of paths | no | default document roots for `check`; empty means "no default docs" |
 | `traces` | path | yes | the trace root |
 | `freezes` | path | no | default `.akai/freezes.jsonl` |
+| `aliases` | path | no | default `.akai/aliases.jsonl`; the route table ([14](14-ask.md) §3) |
 | `created_at` | timestamp | no | when the store was created |
 
 **Discovery** works like `git`: from the working directory, walk upward and stop at the first directory that
@@ -79,6 +81,7 @@ akai status (akai/1) — verdict: OK
 | `notes/` | **yes** | reviewed in a pull request |
 | `.akai/traces/` | **never** | it is the conversation. A secret committed once cannot be removed (D-26) |
 | `.akai/freezes.jsonl` | **yes** | `code:<sha>` citations resolve against it |
+| `.akai/aliases.jsonl` | **yes** | it is a decision about vocabulary, not a conversation; every machine routes the same |
 | `.akai/proposed/` | **no** | working state, not history |
 | `.akai/applied/` | optional | commit it if you want an audit trail of accepted batches |
 
@@ -91,6 +94,27 @@ The leak path is therefore not git but **distillation**: `close` reads a trace a
 
 `notes/` is the only directory that requires frontmatter. Every other `*.md` in a project (`PLAN/`, `docs/`,
 `paper/`) is a **document**: hashed, cited, never governed (10 §0).
+
+### 1.3 Alias table
+
+`.akai/aliases.jsonl`: one JSON object per line, append-only, committed. It is the only place a question maps
+to a key without a rule ([14](14-ask.md) §3).
+
+```jsonl
+{"h":"9f2c1a3b7d4e5f60","key":"deploy.platform","decider":"llm:claude-x@2026-12-02","approved_by":"tqlap","at":"2026-12-02T18:00:00Z"}
+```
+
+| Field | Type | Req | Rule |
+|---|---|---|---|
+| `h` | string | yes | `sha256(normalise(question))[:16]`, lower-case hex |
+| `key` | string | yes | must already exist in the store, or be written by the same `close` batch |
+| `decider` | string | no | who proposed it: `llm:<model>@<date>` or `human:<name>` |
+| `approved_by` | string | no | who accepted it; the pull request is the real control |
+| `at` | timestamp | no | when the line was written |
+
+The question itself is never stored: a question can carry a secret, and a hash is enough to join on. A 16-hex
+prefix of a short question is guessable, so this is a join key, not a secret store. A later line for the same
+`h` wins; the file is append-only, so the history of a rename stays visible.
 
 ## 2. Trace record
 

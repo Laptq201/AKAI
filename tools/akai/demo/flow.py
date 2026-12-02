@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """A day-by-day walkthrough of AKAI's loop, run against the real `akai lint`.
 
-Two things are real: every file on disk, and every verdict/signal, which comes from
-`AKAI/tools/akai/akai.py`. Two things are a stand-in for P1: `close` and `ask`, which
-the tool does not implement yet. They are ~60 lines here and print what the contract
-says they must print.
+Three things are real: every file on disk, every verdict/signal, and `ask` (tiers 0 and 2,
+PLAN/14) — all from `AKAI/tools/akai/akai.py`. One thing is still a stand-in: `close`, which
+is P3. It is a few dozen lines here and prints what the contract says it must print.
 """
 from __future__ import annotations
 
@@ -193,49 +192,16 @@ def close(day: str) -> list[Path]:
 
 
 # ───────────────────────────────────────────────────── stand-in for P1 `ask`
-ROUTES = {"deploy.platform": ("deploy", "ở đâu", "triển khai", "chạy ở"),
-          "retry.policy": ("retry", "thử lại"),
-          "ci.pipeline": ("ci", "pipeline")}
-
-
 def ask(question: str) -> dict:
-    low = question.lower()
-    key = next((k for k, ws in ROUTES.items() if any(w in low for w in ws)), None)
-    print(f"  route: {question!r}  →  key={key}")
-    env = lint_json()
-    by_id = {f["id"]: f for f in env["findings"]}
-    cands = [n for n in (parse_note(p) for p in NOTES.glob("*.md")) if n["meta"].get("key") == key]
-    live = [n for n in cands if n["meta"].get("state") == "active"]
-    blocks, warns = [], []
-    for n in live:
-        for f in env["findings"]:
-            if f["path"].endswith(n["_path"].name):
-                (blocks if f["severity"] == "block" else warns if f["severity"] == "warn" else []).append(f)
-    if not live:
-        verdict, answer, withheld = "block", None, blocks
-        caveats = ["chưa có note active nào cho chủ đề này"] + [f"{f['signal']}: {f['why']}" for f in blocks]
-    elif blocks:
-        verdict, answer, withheld = "block", None, blocks
-        caveats = [f"{f['signal']}: {f['why']}" for f in blocks]
-    else:
-        verdict = "warn" if warns else "ok"
-        answer = live[0]["body"].split("\n")[0]
-        withheld = []
-        caveats = [f"{f['signal']}: {f['why']}" for f in warns]
-        caveats += [f"{f['signal']}: {f['why']}" for f in env["findings"]
-                    if f["path"].endswith(live[0]["_path"].name) and f["severity"] == "info"]
-    cit = []
-    for n in ([] if verdict == "block" else live):
-        cit.append(f"note:{n['_path'].stem}")
-        cit += n["meta"].get("sources", [])
-    caveats = list(dict.fromkeys(caveats))
-    out = {"contract": "akai/1", "command": "ask", "verdict": verdict,
-           "answer": answer, "citations": cit, "caveats": caveats,
-           "withheld": [{"id": w["id"], "why": w["signal"]} for w in withheld]}
-    print("  " + json.dumps({k: out[k] for k in ("verdict", "answer", "caveats")}, ensure_ascii=False))
-    for c in out["citations"]:
-        print(f"    cite {c}")
-    return out
+    """The real command (PLAN/14), not a sketch: tier 0 copies, tier 2 refuses, no model."""
+    r = subprocess.run([sys.executable, str(AKAI), "ask", question, "--root", ".", "--text"],
+                       cwd=PROJ, capture_output=True, text=True)
+    for line in r.stdout.rstrip().splitlines():
+        print("  " + line)
+    print(f"  exit={r.returncode}")
+    j = subprocess.run([sys.executable, str(AKAI), "ask", question, "--root", "."],
+                       cwd=PROJ, capture_output=True, text=True)
+    return json.loads(j.stdout)
 
 
 def resolve(nid: str, **fields) -> None:

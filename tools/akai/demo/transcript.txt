@@ -1,10 +1,10 @@
 AKAI — một ngày làm việc, chạy thật trên đĩa
-root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-izvdoqde/shop-api
+root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-py71jwms/shop-api
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 0 · day zero · 2026-12-01 09:00 — repo có code và doc, store rỗng
 ──────────────────────────────────────────────────────────────────────────────
-  repo shop-api: 2 file, HEAD 0290a86
+  repo shop-api: 2 file, HEAD 67491bc
   .akai/store.json đánh dấu repo này dùng AKAI (D-24)
   notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ
 
@@ -15,7 +15,7 @@ STEP 1 · 09:12 — chat diễn ra. Chỉ ghi trace, không tóm tắt
   + trc_be5e6241  2026-12-01T09:12:00Z  human       subject=deploy.platform  Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ l
   + trc_06dd62f8  2026-12-01T09:14:00Z  ai          subject=ci.pipeline  CI hiện chạy GitHub Actions, cache layer nằm
   + trc_04868eda  2026-12-01T09:20:00Z  human       subject=retry.policy  Nhớ là retry 3 lần exponential, không phải l
-  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-izvdoqde/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
+  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-py71jwms/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 2 · 18:00 — close: gọt cuối ngày
@@ -43,8 +43,14 @@ summary: 3 notes · 1 docs · 0 servable · 0 warn · 0 block · 0 info
 ══════════════════════════════════════════════════════════════════════════════
 STEP 4 · 18:05 — hỏi trước khi duyệt: cổng phải chặn
 ──────────────────────────────────────────────────────────────────────────────
-  route: 'deploy lên đâu?'  →  key=deploy.platform
-  {"verdict": "block", "answer": null, "caveats": ["chưa có note active nào cho chủ đề này"]}
+  akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+    question  deploy lên đâu?
+    route     deploy.platform   (rule)
+    answer    (withheld)
+    caveat    NO-EVIDENCE: no active note on deploy.platform
+    next      akai close --phase plan
+              distil a note from the traces before answering this
+  exit=2
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 5 · 18:10 — người duyệt (đây là chỗ duy nhất state đổi)
@@ -63,21 +69,27 @@ summary: 3 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
 ══════════════════════════════════════════════════════════════════════════════
 STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời
 ──────────────────────────────────────────────────────────────────────────────
-  route: 'deploy lên đâu?'  →  key=deploy.platform
-  {"verdict": "ok", "answer": "Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md.", "caveats": []}
-    cite note:note_2026-12-01_deploy_platform
-    cite trace:trc_be5e6241
-    cite doc:docs/deploy.md@sha256:f805df327c06
-  route: 'retry mấy lần?'  →  key=retry.policy
-  {"verdict": "ok", "answer": "Nhớ là retry 3 lần exponential, không phải linear.", "caveats": []}
-    cite note:note_2026-12-01_retry_policy
-    cite trace:trc_04868eda
-    cite code:0290a86#src/config.py
+  akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+    question  deploy lên đâu?
+    route     deploy.platform   (rule)
+    answer    Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md.
+    cite      note:note_2026-12-01_deploy_platform
+    cite      trace:trc_be5e6241
+    cite      doc:docs/deploy.md@sha256:f805df327c06
+  exit=0
+  akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+    question  retry mấy lần?
+    route     retry.policy   (rule)
+    answer    Nhớ là retry 3 lần exponential, không phải linear.
+    cite      note:note_2026-12-01_retry_policy
+    cite      trace:trc_04868eda
+    cite      code:67491bc#src/config.py
+  exit=0
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 7 · 2026-12-02 10:00 — commit mới đụng docs/deploy.md và src/config.py
 ──────────────────────────────────────────────────────────────────────────────
-  HEAD 80819c1
+  HEAD 035d8af
   hai note cite file đã đổi → warn; note CI không cite gì đã đổi → im lặng
 akai lint (akai/1) — verdict: WARN
   scope  notes  notes  (3 files)
@@ -88,7 +100,7 @@ akai lint (akai/1) — verdict: WARN
         docs/deploy.md changed since the note cited sha256:f805df327c06
         fix: re-read the doc, then update the note and the hash
   WARN  notes/note_2026-12-01_retry_policy.md  [CODE-CHANGED]  (last commit 2026-12-02)
-        verified on 0290a86, HEAD is 80819c1, and src/config.py changed since
+        verified on 67491bc, HEAD is 035d8af, and src/config.py changed since
         fix: re-derive code facts (AOI) and update the citation
 
 summary: 3 notes · 1 docs · 2 servable · 2 warn · 0 block · 0 info
@@ -97,11 +109,15 @@ next:    akai lint --strict  — CI gate: the same findings, as a hard failure
 ══════════════════════════════════════════════════════════════════════════════
 STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải kèm caveat
 ──────────────────────────────────────────────────────────────────────────────
-  route: 'deploy lên đâu?'  →  key=deploy.platform
-  {"verdict": "warn", "answer": "Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md.", "caveats": ["DOC-CHANGED: docs/deploy.md changed since the note cited sha256:f805df327c06"]}
-    cite note:note_2026-12-01_deploy_platform
-    cite trace:trc_be5e6241
-    cite doc:docs/deploy.md@sha256:f805df327c06
+  akai ask (akai/1) — verdict: WARN   tier 0: serve (0 tokens, no model)
+    question  deploy lên đâu?
+    route     deploy.platform   (rule)
+    answer    Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md.
+    cite      note:note_2026-12-01_deploy_platform
+    cite      trace:trc_be5e6241
+    cite      doc:docs/deploy.md@sha256:f805df327c06
+    caveat    DOC-CHANGED: docs/deploy.md changed since the note cited sha256:f805df327c06
+  exit=1
   và CI ở MR: --strict biến warn thành chặn
     verdict=block  exit=2
 
@@ -109,7 +125,7 @@ STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải k
 STEP 9 · 10:10 — xác minh lại, không phải 'xoá warning'
 ──────────────────────────────────────────────────────────────────────────────
   re-verify note_2026-12-01_deploy_platform: re-read docs/deploy.md, new hash 2801cec5e6a4
-  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 80819c1
+  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 035d8af
 akai lint (akai/1) — verdict: OK
   scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
@@ -166,8 +182,16 @@ next:    akai lint --strict  — CI gate: the same findings, as a hard failure
 ══════════════════════════════════════════════════════════════════════════════
 STEP 12 · 2026-12-03 18:05 — hỏi lúc có conflict: không được trả lời
 ──────────────────────────────────────────────────────────────────────────────
-  route: 'deploy lên đâu?'  →  key=deploy.platform
-  {"verdict": "block", "answer": null, "caveats": ["CONFLICT: 2 active notes on key=deploy.platform"]}
+  akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+    question  deploy lên đâu?
+    route     deploy.platform   (rule)
+    answer    (withheld)
+    withheld  note_2026-12-01_deploy_platform  (CONFLICT)
+    withheld  note_2026-12-03_deploy_platform  (CONFLICT)
+    caveat    CONFLICT: 2 active notes on deploy.platform; a human picks the survivor
+    next      akai resolve --key deploy.platform
+              one key, one active note; the tool proposes, a human confirms
+  exit=2
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 13 · 2026-12-03 18:20 — người quyết: note mới thắng
@@ -180,10 +204,13 @@ akai lint (akai/1) — verdict: OK
 
 
 summary: 4 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
-  route: 'deploy lên đâu?'  →  key=deploy.platform
-  {"verdict": "ok", "answer": "Chốt lại: vẫn giữ Fly.io, chưa chuyển sang CMC.", "caveats": []}
-    cite note:note_2026-12-03_deploy_platform
-    cite trace:trc_fe572168
+  akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+    question  deploy lên đâu?
+    route     deploy.platform   (rule)
+    answer    Chốt lại: vẫn giữ Fly.io, chưa chuyển sang CMC.
+    cite      note:note_2026-12-03_deploy_platform
+    cite      trace:trc_fe572168
+  exit=0
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 14 · 2026-12-04 — một secret vào chat: ghi, rồi cách ly
@@ -209,10 +236,10 @@ akai quarantine (akai/1) — verdict: BLOCK
 
 ▸ chọn redact — chữ bị cắt, nhưng có dấu và có người ký
 akai quarantine (akai/1) — redact trc_f6e1e8c1
-  file    /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-izvdoqde/shop-api/.akai/traces/2026-12-04.jsonl
+  file    /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-py71jwms/shop-api/.akai/traces/2026-12-04.jsonl
   kinds   uri_credentials
   after   cái này lấy từ dashboard của db: postgres://«secret:uri_credentials»@db.internal:5432/shop
-  record  secret_review={'by': 'tqlap', 'at': '2026-12-02T07:14:38Z', 'decision': 'redact'}
+  record  secret_review={'by': 'tqlap', 'at': '2026-12-02T10:24:04Z', 'decision': 'redact'}
   applied
   secret_review.at là giờ thật của máy, không lấy từ ngày kịch bản — một audit mà người gọi tự đưa ngày vào thì không phải audit.
   lint lại:
@@ -267,4 +294,4 @@ File cuối cùng trên đĩa:
   notes/note_2026-12-03_deploy_platform.md
   src/config.py
 
-workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-izvdoqde/shop-api
+workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-py71jwms/shop-api

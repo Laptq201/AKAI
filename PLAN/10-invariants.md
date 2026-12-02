@@ -54,6 +54,17 @@ not change the verdict.
 | `ATTESTED` | info | `authority: human-attested` — the note rests on a later recollection | none; it is a caveat, always shown | n/a |
 | `UNCLASSIFIED` | info | two documents are byte-identical | none | no |
 
+### 2.1 Signals raised only by `ask`
+
+Not `check` rules: they are the three reasons a question gets no answer ([14](14-ask.md) §2). They follow the
+same severity rule, and a `block` here is a refusal, not a tool failure (exit 2, not 3).
+
+| Signal | Sev | Fires when | Who fixes | Auto? |
+|---|---|---|---|---|
+| `ROUTE-UNCONFIRMED` | block | no key matches the question, or two keys match equally | human approves an alias, or renames a key | propose only |
+| `NO-EVIDENCE` | block | the routed key has no `active` note, or the note has no body | `close` distils one from the traces | propose only |
+| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer, and P1 has no composer | nobody; P2 implements tier 1 | n/a |
+
 ## 3. State machine
 
 ```

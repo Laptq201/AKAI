@@ -1,0 +1,203 @@
+
+══════════════════════════════════════════════════════════════════════════════
+SETUP · một store nhỏ, sáu note, bốn doc
+──────────────────────────────────────────────────────────────────────────────
+  7 note · 4 doc · 1 store · 1 alias. Không có model nào trong store, trong tool, hay trong demo.
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 0 · câu hỏi tra cứu, route bằng rule, trả lời nguyên văn
+──────────────────────────────────────────────────────────────────────────────
+  Từ khoá 'deploy' nằm trong namespace của key, nên rule route được mà không cần alias.
+  $ akai ask "deploy chạy ở đâu?"
+    akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+      question  deploy chạy ở đâu?
+      route     deploy.platform   (rule)
+      answer    Deploy chạy trên CMC Cloud, không phải Fly.io, vì dữ liệu khách hàng phải nằm trong lãnh thổ VN.
+      cite      note:note_10-deploy
+      cite      doc:docs/deploy.md@sha256:74202ccbd66d
+    exit=0
+  PASS  verdict ok, exit 0
+  PASS  tier 0 (không gọi model)
+  PASS  answer là một đoạn NGUYÊN VĂN của note
+  PASS  citation bắt đầu bằng note:<id>
+  PASS  doc được cite kèm sha256
+
+▸ chạy lại đúng câu đó: hai lần, hai process, cùng byte
+  PASS  JSON giống nhau từng byte (bỏ generated_at)
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 0 · warn vẫn trả lời, nhưng caveat phải đi kèm
+──────────────────────────────────────────────────────────────────────────────
+  note_15 cite một doc đã đổi hash và một trace không có trên máy này:
+  $ akai ask "CI có mấy job?"
+    akai ask (akai/1) — verdict: WARN   tier 0: serve (0 tokens, no model)
+      question  CI có mấy job?
+      route     ci.pipeline   (rule)
+      answer    CI có 4 job: build, test, lint, deploy.
+      cite      note:note_15-ci
+      cite      doc:docs/ci.md@sha256:000000000000
+      cite      trace:trc_aaaaaaaa1111
+      caveat    DOC-CHANGED: docs/ci.md changed since the note cited sha256:000000000000
+      caveat    TRACE-LOCAL: trace:trc_aaaaaaaa1111 is not in this machine's trace store; traces are personal and never committed
+    exit=1
+  PASS  verdict warn, exit 1
+  PASS  DOC-CHANGED là caveat
+  PASS  TRACE-LOCAL là info, không block
+  PASS  vẫn trả lời
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 0 · alias: câu hỏi không chia sẻ token nào với key
+──────────────────────────────────────────────────────────────────────────────
+  'hệ thống chạy trên hạ tầng nào?' không có 'deploy' hay 'platform'.
+  Không alias thì block. Alias do LLM đề xuất lúc close, người duyệt, rồi commit.
+  $ akai ask "hệ thống chạy trên hạ tầng nào?"
+    akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+      question  hệ thống chạy trên hạ tầng nào?
+      route     deploy.platform   (alias)
+      answer    Deploy chạy trên CMC Cloud, không phải Fly.io, vì dữ liệu khách hàng phải nằm trong lãnh thổ VN.
+      cite      note:note_10-deploy
+      cite      doc:docs/deploy.md@sha256:74202ccbd66d
+    exit=0
+  PASS  routed_by = alias
+  PASS  vẫn là tier 0
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 0 · 'tại sao' trên note quyết định
+──────────────────────────────────────────────────────────────────────────────
+  Đoạn đầu của note_10 đã chứa cả quyết định và lý do, nên copy nguyên đoạn là đủ.
+  Đây là quy ước viết note: đoạn đầu phải trả lời đúng câu hỏi mà note tồn tại để trả lời.
+  $ akai ask "tại sao deploy ở CMC Cloud?"
+    akai ask (akai/1) — verdict: OK   tier 0: serve (0 tokens, no model)
+      question  tại sao deploy ở CMC Cloud?
+      route     deploy.platform   (rule)
+      answer    Deploy chạy trên CMC Cloud, không phải Fly.io, vì dữ liệu khách hàng phải nằm trong lãnh thổ VN.
+      cite      note:note_10-deploy
+      cite      doc:docs/deploy.md@sha256:74202ccbd66d
+    exit=0
+  PASS  tier 0
+  PASS  câu trả lời có chữ 'vì'
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 1 · 'tại sao' trên note fact: từ chối, không đoán
+──────────────────────────────────────────────────────────────────────────────
+  note_11 chỉ nói retry là gì, không nói vì sao. Câu trả lời không có trong note.
+  $ akai ask "tại sao retry 3 lần?"
+    akai ask (akai/1) — verdict: BLOCK   tier 1: compose (one model call)
+      question  tại sao retry 3 lần?
+      route     retry.policy   (rule)
+      answer    (withheld)
+      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; P1 refuses rather than paraphrases
+      next      akai ask --compose (P2)
+                this needs one generated answer over the note, not a lookup
+    exit=2
+  PASS  tier 1
+  PASS  verdict block, exit 2
+  PASS  caveat COMPOSE-NOT-IMPLEMENTED
+  PASS  không có answer
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 1 · câu hỏi cần cân nhắc
+──────────────────────────────────────────────────────────────────────────────
+  'nên chọn cái nào' không phải câu tra cứu, kể cả khi note có đủ dữ kiện để trả lời.
+  $ akai ask "nên dùng retry 3 hay 5 lần?"
+    akai ask (akai/1) — verdict: BLOCK   tier 1: compose (one model call)
+      question  nên dùng retry 3 hay 5 lần?
+      route     retry.policy   (rule)
+      answer    (withheld)
+      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; P1 refuses rather than paraphrases
+      next      akai ask --compose (P2)
+                this needs one generated answer over the note, not a lookup
+    exit=2
+  PASS  tier 1, block
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 2 · route không xác định
+──────────────────────────────────────────────────────────────────────────────
+
+▸ hai key khớp ngang nhau
+  $ akai ask "cache và ci chạy thế nào?"
+    akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+      question  cache và ci chạy thế nào?
+      route     -   (ambiguous)
+      answer    (withheld)
+      caveat    ROUTE-UNCONFIRMED: two keys match equally; a human has to say which
+      next      akai close --phase plan
+                an LLM may propose an alias at close; a human approves it
+    exit=2
+  PASS  ROUTE-UNCONFIRMED
+  PASS  withheld rỗng, không đoán bừa
+
+▸ không key nào khớp
+  $ akai ask "màu chủ đạo của logo là gì?"
+    akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+      question  màu chủ đạo của logo là gì?
+      route     -   (none)
+      answer    (withheld)
+      caveat    ROUTE-UNCONFIRMED: no key matches the question
+      next      akai close --phase plan
+                an LLM may propose an alias at close; a human approves it
+    exit=2
+  PASS  ROUTE-UNCONFIRMED
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 2 · route đúng, key tồn tại, nhưng không có note active
+──────────────────────────────────────────────────────────────────────────────
+  note_16-search là state 'unverified' và authority 'chat': nó chưa được phép phục vụ.
+  $ akai ask "search dùng engine nào?"
+    akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+      question  search dùng engine nào?
+      route     search.engine   (rule)
+      answer    (withheld)
+      caveat    NO-EVIDENCE: no active note on search.engine
+      next      akai close --phase plan
+                distil a note from the traces before answering this
+    exit=2
+  PASS  NO-EVIDENCE
+  PASS  không trả lời
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 2 · conflict: hai note active cùng key
+──────────────────────────────────────────────────────────────────────────────
+  $ akai ask "cache TTL là bao nhiêu?"
+    akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+      question  cache TTL là bao nhiêu?
+      route     cache.ttl   (rule)
+      answer    (withheld)
+      withheld  note_12-cache-60  (CONFLICT)
+      withheld  note_13-cache-300  (CONFLICT)
+      caveat    CONFLICT: 2 active notes on cache.ttl; a human picks the survivor
+      next      akai resolve --key cache.ttl
+                one key, one active note; the tool proposes, a human confirms
+    exit=2
+  PASS  CONFLICT
+  PASS  withheld cả hai note
+  PASS  exit 2
+
+══════════════════════════════════════════════════════════════════════════════
+TIER 2 · note có finding block
+──────────────────────────────────────────────────────────────────────────────
+  $ akai ask "token sống bao lâu?"
+    akai ask (akai/1) — verdict: BLOCK   tier 2: refuse (0 tokens, no model)
+      question  token sống bao lâu?
+      route     auth.token   (rule)
+      answer    (withheld)
+      withheld  note_14-auth  (DOC-MISSING)
+      caveat    DOC-MISSING: docs/missing.md not found
+    exit=2
+  PASS  DOC-MISSING
+  PASS  withheld note_14-auth
+
+══════════════════════════════════════════════════════════════════════════════
+SỔ TOKEN · cái gì thực sự vào context
+──────────────────────────────────────────────────────────────────────────────
+  tier 0  context    51 token   model 0 lần   sinh 0 token
+  tier 1  context    51 token   model 1 lần   (P2)
+  tier 2  context     0 token   model 0 lần
+  thay thế: đưa 40 lượt chat vào context = 2400 token, mỗi câu hỏi
+  tỉ lệ: 47× ít token hơn, và không có bước sinh nào để bịa
+
+══════════════════════════════════════════════════════════════════════════════
+KẾT
+──────────────────────────────────────────────────────────────────────────────
+  workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-ask-y5paszek/shop-api
+  tất cả PASS — tier 0 và tier 2 chạy không cần model, và cho cùng byte ở mọi lần chạy.

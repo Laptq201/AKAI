@@ -554,3 +554,39 @@ solves a problem that does not exist until there is a second author.
 Rejected: committing a hash of the text. A hash of a short turn is brute-forced in seconds, so it is a leak
 dressed as a checksum. Rejected: committing traces and relying on the secret detector — eight patterns
 missing one key is not a risk worth taking with a permanent record.
+
+## D-27 `ask` has three tiers, and only one may call a model
+
+Decided (user delegated the design, 2026-12-02). The read path is where the whole architecture either keeps
+its promise or breaks it, so it is a decision, not an implementation detail. The full design is
+[14-ask.md](14-ask.md); this is the part that must not drift.
+
+| Tier | Condition | Model | Token |
+|---|---|---|---|
+| **0 serve** | exactly one `active` note on the key, no `block` finding, question is a lookup | no | **0** |
+| **1 compose** | the note is servable but the question needs a sentence that is not in it | 1 call | bounded |
+| **2 refuse** | no key / tie, no `active` note, `CONFLICT`, or a `block` finding | no | **0** |
+
+Tier 0 copies the note's **first paragraph** verbatim. A paragraph, not a sentence: choosing a sentence is
+interpretation, and tier 0 is not allowed to interpret. The consequence is a writing rule — the lead paragraph
+must answer the question the note exists to answer — and a decision note therefore puts the decision and its
+reason in the same paragraph, so "why" stays a lookup on a decision. "Why" on a `fact` note is tier 1, and
+"which should we choose" is always tier 1: those need a sentence the note does not contain.
+
+**Routing is a seam.** `.akai/aliases.jsonl` (committed, hash of the normalised question only — never the
+question) is filled by an LLM at `close` and approved by a human in a PR; a deterministic rule scores keys by
+namespace tokens. A tie is a refusal, never a guess. `ask` never calls a model, so the router cannot become one.
+
+**What this does to the promise.** "Any LLM gives the same citations and caveats" is now exact where it
+matters: tiers 0 and 2 have no model, so they are byte-identical; tier 1's citations are the note's, fixed
+before generation, and its prose is marked `COMPOSED`. The honest sentence is *citations and caveats are
+identical at every tier; prose is identical except at tier 1, where it is marked*.
+
+Rejected: answering from raw traces (Zero-Mem's advice). Retrieving 40 turns and asking a model to pick one is
+the exact path to hallucination; the note is where a human already said "this is true", and the trace stays as
+evidence behind it. Rejected: letting an LLM route at `ask` time — it turns every 0-token question into a
+model call and makes two machines disagree. Rejected: a time-based or confidence-based gate — the gate counts
+notes and findings, which is deterministic and testable.
+
+Cost accepted: a thin lead paragraph yields a verbatim but useless answer. That is visible and fixable in the
+note, which is the right place for it; a lint rule that judged the body would violate 10 §4.
