@@ -9,8 +9,8 @@ supersedes: []
 superseded_by: null
 authority: human
 sources:
-  - doc:AKAI/PLAN/09-json-contract.md@sha256:7f96474b19f8
-  - doc:AKAI/PLAN/04-decisions.md
+  - doc:PLAN/09-json-contract.md@sha256:7f96474b19f8
+  - doc:PLAN/04-decisions.md
 confidence: 1.0
 last_verified: 2026-12-02
 verified_by: manual
