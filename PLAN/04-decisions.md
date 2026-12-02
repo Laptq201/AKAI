@@ -32,6 +32,7 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-22 | What is the format between the layers? | **JSON**, one machine format: JSONL traces, JSON contract, Markdown+YAML only for human-facing notes | 1 | decided |
 | D-23 | When does memory get distilled — a clock, or a phase boundary? | **A phase boundary**: `close(plan)` any time, `close(do)` only at an `akai freeze` record. Code citations are minted only against a frozen commit | 4 | decided |
 | D-24 | How do you know a repository uses AKAI? | **`.akai/store.json`, discovered upward like `git`**. `notes/` or a stray `.akai/` is not a marker | 2 | decided |
+| D-25 | What happens when a chat turn contains a secret? | **Write it verbatim, hold it as `quarantined`, and let a person resolve it — redact with a visible marker, or keep it on the record** | 3 | decided |
 
 **Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
 
@@ -451,3 +452,56 @@ path must refuse secrets and redact before write. That precondition is part of a
 
 This supersedes the line in 13 §9 that said v1 would have no store descriptor: the reason given there ("a
 manifest would break `lint --docs paper`") was wrong — explicit paths take precedence, so it breaks nothing.
+
+## D-25 A secret is held, not dropped
+
+Decided (user, 2026-12-02). Three answers were on the table, and the choice was to keep all three, in order:
+
+| When | What happens |
+|---|---|
+| the turn is written | **verbatim**, with `text_state: quarantined` and `secret: [kinds]` |
+| the day is reviewed | a person runs `akai quarantine`, then `--redact` or `--keep --by <name>` |
+| after that | the trace is `live`; the choice is in `secret_review` and cannot be re-litigated silently |
+
+### Why the turn is not refused
+
+Refusing to write is the safest thing for the secret and the worst thing for the project: the turn is gone,
+so the note that needed it can never be written, and nothing in the store records that the conversation had a
+hole in it. The plan would look complete and be wrong. Holding costs service, not evidence.
+
+### Why the redaction is not silent
+
+Redaction at ingest would be an invisible edit to the record — the exact move this design exists to prevent.
+So a secret is redacted only by a person, only on a specific trace, and the result says so twice: in the text
+(`«secret:uri_credentials»`) and in the frontmatter (`redacted: true`, `redactions: [...]`). A reader who sees
+the marker knows the evidence was cut, where, and of what kind — without knowing the value.
+
+`postgres://«secret:uri_credentials»@db.internal:5432/shop`
+
+The marker replaces only the `user:pass` part, so the URL stays readable and the host is still evidence.
+
+### Why keeping is allowed, and requires a name
+
+Some secrets are not secrets: a local dev password, a test key already in the repo, a credential the team is
+about to rotate. A tool that forbids that judgement forces people to launder the conversation through another
+channel, and the store loses the turn. So `--keep` exists — and it writes `secret_review: {by, at, decision}`,
+because a decision without a name is a rumour. `--by` is required for `keep` and optional for `redact`: one is
+safe, the other is a judgement.
+
+### The quarantine never decays
+
+A held trace is not thinned at day close and not expired at day 30. Dropping the text would resolve the
+question by destroying the thing that was being asked about. It waits.
+
+### The backstop
+
+`UNREDACTED` fires on a **live** trace that still matches a secret pattern with no `keep` on record. That
+covers what `ingest` cannot: a trace written by hand, a store created before this rule, a client that
+bypassed the path. Ingest is a door; `check` is the wall behind it.
+
+### Format cost
+
+This adds one enum value (`quarantined`) and four optional fields (`secret`, `redacted`, `redactions`,
+`secret_review`). Strictly, a new enum value is a v2-grade change; v1 has no installed base outside this
+repository, so it is taken into v1 and recorded here rather than discovered later. Once a store exists in the
+wild, the same change is `akai/2`.

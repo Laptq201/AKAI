@@ -1,10 +1,10 @@
 AKAI — một ngày làm việc, chạy thật trên đĩa
-root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api
+root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-of701iz8/shop-api
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 0 · day zero · 2026-12-01 09:00 — repo có code và doc, store rỗng
 ──────────────────────────────────────────────────────────────────────────────
-  repo shop-api: 2 file, HEAD 0e22989
+  repo shop-api: 2 file, HEAD b7bb658
   .akai/store.json đánh dấu repo này dùng AKAI (D-24)
   notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ
 
@@ -15,7 +15,7 @@ STEP 1 · 09:12 — chat diễn ra. Chỉ ghi trace, không tóm tắt
   + trc_be5e6241  2026-12-01T09:12:00Z  human       subject=deploy.platform  Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ l
   + trc_06dd62f8  2026-12-01T09:14:00Z  ai          subject=ci.pipeline  CI hiện chạy GitHub Actions, cache layer nằm
   + trc_04868eda  2026-12-01T09:20:00Z  human       subject=retry.policy  Nhớ là retry 3 lần exponential, không phải l
-  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
+  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-of701iz8/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 2 · 18:00 — close: gọt cuối ngày
@@ -72,12 +72,12 @@ STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời
   {"verdict": "ok", "answer": "Nhớ là retry 3 lần exponential, không phải linear.", "caveats": []}
     cite note:note_2026-12-01_retry_policy
     cite trace:trc_04868eda
-    cite code:0e22989#src/config.py
+    cite code:b7bb658#src/config.py
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 7 · 2026-12-02 10:00 — commit mới đụng docs/deploy.md và src/config.py
 ──────────────────────────────────────────────────────────────────────────────
-  HEAD 091d47b
+  HEAD fb5a31a
   hai note cite file đã đổi → warn; note CI không cite gì đã đổi → im lặng
 akai lint (akai/1) — verdict: WARN
   scope  notes  notes  (3 files)
@@ -88,7 +88,7 @@ akai lint (akai/1) — verdict: WARN
         docs/deploy.md changed since the note cited sha256:f805df327c06
         fix: re-read the doc, then update the note and the hash
   WARN  notes/note_2026-12-01_retry_policy.md  [CODE-CHANGED]  (last commit 2026-12-02)
-        verified on 0e22989, HEAD is 091d47b, and src/config.py changed since
+        verified on b7bb658, HEAD is fb5a31a, and src/config.py changed since
         fix: re-derive code facts (AOI) and update the citation
 
 summary: 3 notes · 1 docs · 2 servable · 2 warn · 0 block · 0 info
@@ -109,7 +109,7 @@ STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải k
 STEP 9 · 10:10 — xác minh lại, không phải 'xoá warning'
 ──────────────────────────────────────────────────────────────────────────────
   re-verify note_2026-12-01_deploy_platform: re-read docs/deploy.md, new hash 2801cec5e6a4
-  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 091d47b
+  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at fb5a31a
 akai lint (akai/1) — verdict: OK
   scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
@@ -186,7 +186,46 @@ summary: 4 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
     cite trace:trc_fe572168
 
 ══════════════════════════════════════════════════════════════════════════════
-STEP 14 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc bị xoá
+STEP 14 · 2026-12-04 — một secret vào chat: ghi, rồi cách ly
+──────────────────────────────────────────────────────────────────────────────
+  + trc_f6e1e8c1  2026-12-04T10:02:00Z  human       subject=None  cái này lấy từ dashboard của db: postgres://   [HELD]
+  ingest ghi nguyên văn rồi đánh dấu quarantined: không sửa chữ của người nói, không bỏ lượt nói.
+akai lint (akai/1) — verdict: BLOCK
+  scope  notes  notes  (4 files)
+  scope  docs   docs  (1 files)
+  scope  traces .akai/traces  (5 traces)
+
+  BLOCK .akai/traces/2026-12-04.jsonl  [QUARANTINED]
+        held for secret review since 2026-12-04 (uri_credentials); not servable
+        fix: akai quarantine --redact trc_f6e1e8c1 --write, or --keep trc_f6e1e8c1 --by <you> --write
+
+summary: 4 notes · 1 docs · 2 servable · 0 warn · 1 block · 0 info
+next:    akai close --backfill  — 1 blocking finding(s); those notes may not be served
+
+▸ dev review hàng chờ
+akai quarantine (akai/1) — verdict: BLOCK
+  HOLD trc_f6e1e8c1  2026-12-04T10:02  new-dev  [uri_credentials]
+       cái này lấy từ dashboard của db: postgres://«secret:uri_credentials»@db.internal:5432/shop
+
+▸ chọn redact — chữ bị cắt, nhưng có dấu và có người ký
+akai quarantine (akai/1) — redact trc_f6e1e8c1
+  file    /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-of701iz8/shop-api/.akai/traces/2026-12-04.jsonl
+  kinds   uri_credentials
+  after   cái này lấy từ dashboard của db: postgres://«secret:uri_credentials»@db.internal:5432/shop
+  record  secret_review={'by': 'tqlap', 'at': '2026-12-02T06:55:17Z', 'decision': 'redact'}
+  applied
+  secret_review.at là giờ thật của máy, không lấy từ ngày kịch bản — một audit mà người gọi tự đưa ngày vào thì không phải audit.
+  lint lại:
+akai lint (akai/1) — verdict: OK
+  scope  notes  notes  (4 files)
+  scope  docs   docs  (1 files)
+  scope  traces .akai/traces  (5 traces)
+
+
+summary: 4 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
+
+══════════════════════════════════════════════════════════════════════════════
+STEP 15 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc bị xoá
 ──────────────────────────────────────────────────────────────────────────────
   expire trc_06dd62f8: chữ gốc bị xoá, stub còn lại, id vẫn còn
   trace quyết định thì giữ vĩnh viễn; trace giải thích chỉ giữ khi còn được cite.
@@ -194,7 +233,7 @@ STEP 14 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc 
 akai lint (akai/1) — verdict: BLOCK
   scope  notes  notes  (4 files)
   scope  docs   docs  (1 files)
-  scope  traces .akai/traces  (4 traces)
+  scope  traces .akai/traces  (5 traces)
 
   BLOCK notes/note_2026-12-01_ci_pipeline.md  [CITATION-GONE]  (last commit 2026-12-02)
         trace:trc_06dd62f8 expired on 2027-01-10; verbatim text is gone
@@ -204,7 +243,7 @@ summary: 4 notes · 1 docs · 2 servable · 0 warn · 1 block · 0 info
 next:    akai close --backfill  — 1 blocking finding(s); those notes may not be served
 
 ══════════════════════════════════════════════════════════════════════════════
-STEP 15 · CI — lần cuối: block thì merge bị chặn
+STEP 16 · CI — lần cuối: block thì merge bị chặn
 ──────────────────────────────────────────────────────────────────────────────
   verdict=block  exit=2  (0 ok · 1 warn · 2 block)
 
@@ -219,6 +258,7 @@ File cuối cùng trên đĩa:
   .akai/store.json
   .akai/traces/2026-12-01.jsonl
   .akai/traces/2026-12-03.jsonl
+  .akai/traces/2026-12-04.jsonl
   docs/deploy.md
   notes/note_2026-12-01_ci_pipeline.md
   notes/note_2026-12-01_deploy_platform.md
@@ -226,4 +266,4 @@ File cuối cùng trên đĩa:
   notes/note_2026-12-03_deploy_platform.md
   src/config.py
 
-workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api
+workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-of701iz8/shop-api

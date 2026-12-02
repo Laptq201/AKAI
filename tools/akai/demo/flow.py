@@ -18,6 +18,8 @@ import tempfile
 from pathlib import Path
 
 AKAI = Path(__file__).resolve().parents[1] / "akai.py"
+sys.path.insert(0, str(AKAI.parent))
+import akai as akai_tool  # noqa: E402  — the same detector the checker uses
 WORKDIR = Path(sys.argv[sys.argv.index("--workdir") + 1]) if "--workdir" in sys.argv else None
 if WORKDIR is None:
     WORKDIR = Path(tempfile.mkdtemp(prefix="akai-flow-"))
@@ -74,10 +76,16 @@ def trace(day: str, hhmm: str, actor: str, role: str, text: str) -> dict:
     tid = "trc_" + hashlib.sha256(f"{day}{hhmm}{text}".encode()).hexdigest()[:8]
     obj = {"v": 1, "id": tid, "ts": f"{day}T{hhmm}:00Z", "actor": actor, "role": role,
            "subject": subject_of(text), "text": text, "text_state": "live"}
+    kinds = akai_tool.find_secrets(text)
+    if kinds:
+        obj["text_state"] = "quarantined"       # verbatim on disk, not servable
+        obj["secret"] = kinds
     f = TRACES / f"{day}.jsonl"
     with f.open("a") as fh:
         fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    print(f"  + {tid}  {obj['ts']}  {role:<11} subject={obj['subject']}  {text[:44]}")
+    shown = akai_tool.redact_text(text) if kinds else text   # screen only; the file keeps the words
+    tail = "   [HELD]" if kinds else ""
+    print(f"  + {tid}  {obj['ts']}  {role:<11} subject={obj['subject']}  {shown[:44]}{tail}")
     return obj
 
 
@@ -340,8 +348,7 @@ def main() -> None:
     rule("STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải kèm caveat")
     ask("deploy lên đâu?")
     print("  và CI ở MR: --strict biến warn thành chặn")
-    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", "notes",
-                        "--docs", "docs", "--traces", ".akai/traces", "--strict"],
+    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--strict"],
                        cwd=PROJ, capture_output=True, text=True)
     print(f"    verdict={json.loads(r.stdout)['verdict']}  exit={r.returncode}")
 
@@ -371,15 +378,29 @@ def main() -> None:
     show_lint()
     ask("deploy lên đâu?")
 
-    rule("STEP 14 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc bị xoá")
+    rule("STEP 14 · 2026-12-04 — một secret vào chat: ghi, rồi cách ly")
+    t5 = trace("2026-12-04", "10:02", "new-dev", "human",
+               "cái này lấy từ dashboard của db: postgres://app:demo-not-a-real-password@db.internal:5432/shop")
+    print("  ingest ghi nguyên văn rồi đánh dấu quarantined: không sửa chữ của người nói, không bỏ lượt nói.")
+    show_lint()
+    sub("dev review hàng chờ")
+    print(run("python3", str(AKAI), "quarantine", "--root", ".", "--text"))
+    sub("chọn redact — chữ bị cắt, nhưng có dấu và có người ký")
+    print(run("python3", str(AKAI), "quarantine", "--root", ".", "--redact", t5["id"],
+              "--by", "tqlap", "--write", "--text"))
+    print("  secret_review.at là giờ thật của máy, không lấy từ ngày kịch bản — "
+          "một audit mà người gọi tự đưa ngày vào thì không phải audit.")
+    print("  lint lại:")
+    show_lint()
+
+    rule("STEP 15 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc bị xoá")
     expire(t2["id"], "2027-01-10")
     print("  trace quyết định thì giữ vĩnh viễn; trace giải thích chỉ giữ khi còn được cite.")
     print("  note CI cite đúng trace đã hết hạn:")
     show_lint()
 
-    rule("STEP 15 · CI — lần cuối: block thì merge bị chặn")
-    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", "notes",
-                        "--docs", "docs", "--traces", ".akai/traces", "--strict"],
+    rule("STEP 16 · CI — lần cuối: block thì merge bị chặn")
+    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--strict"],
                        cwd=PROJ, capture_output=True, text=True)
     env = json.loads(r.stdout)
     print(f"  verdict={env['verdict']}  exit={r.returncode}  (0 ok · 1 warn · 2 block)")

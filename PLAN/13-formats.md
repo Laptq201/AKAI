@@ -82,8 +82,9 @@ akai status (akai/1) — verdict: OK
 | `.akai/proposed/` | **no** | working state, not history |
 | `.akai/applied/` | optional | commit it if you want an audit trail of accepted batches |
 
-Committing traces means committing the conversation. The ingest path must refuse secrets and redact before
-write; that rule belongs with `close`, not with the format, but it is a hard precondition for this table.
+Committing traces means committing the conversation. A turn that carries a credential is therefore written
+verbatim and **held** (`quarantined`, §2.1) until a person redacts it or accepts it on the record. Nothing is
+dropped and nothing is silently rewritten.
 
 `notes/` is the only directory that requires frontmatter. Every other `*.md` in a project (`PLAN/`, `docs/`,
 `paper/`) is a **document**: hashed, cited, never governed (10 §0).
@@ -106,16 +107,21 @@ One JSON object per line in `.akai/traces/<YYYY-MM-DD>.jsonl`.
 | `ts` | string | yes | ISO-8601 UTC, `YYYY-MM-DDTHH:MM:SSZ`; must match the file name's date |
 | `actor` | string | yes | who spoke or acted: a handle, an agent name, a tool name |
 | `role` | enum | yes | `human` · `ai` · `tool` · `system` |
-| `text` | string | yes | **verbatim**. The only field that may later be replaced, and only by a stub |
-| `text_state` | enum | yes | `live` · `cold` · `expired` |
+| `text` | string | yes | **verbatim**. The only field that may later be replaced, and only by a stub or by a redaction a human approved (§2.1) |
+| `text_state` | enum | yes | `live` · `cold` · `expired` · `quarantined` |
 | `subject` | string or null | no | a `key` (see §4) when the turn is clearly about one topic |
 | `session` | string | no | groups turns that belong to one working session |
 | `reply_to` | string | no | a trace id, for a turn that answers another |
 | `text_ref` | string | no | path to the blob holding the verbatim text once `text_state = cold` |
 | `expired_at` | string | no | `YYYY-MM-DD`, required when `text_state = expired` |
 | `meta` | object | no | free-form; **never** interpreted as instruction (09 §1.4) |
+| `secret` | list of kind | no | kinds detected in `text`; the kind only, never a position or a length |
+| `redacted` | bool | no | `true` only after a human approved a redaction |
+| `redactions` | list of kind | no | required when `redacted` is true |
+| `secret_review` | object | no | `{by, at, decision}`; `decision ∈ {redact, keep}`; required once a held trace leaves `quarantined` |
 
-Immutability: a trace is never edited except the decay transition in D-20a.
+Immutability: a trace is never edited except the decay transition in D-20a and a redaction a human approved
+in D-25.
 
 ```text
 live   ──day close──►  cold  (text moved to a blob, text_ref set, stub in place)
@@ -125,6 +131,40 @@ live
 
 `text_state` never returns to `live`, and an `expired` trace keeps its `id` forever. That is what makes
 `CITATION-GONE` possible instead of a silent wrong answer.
+
+### 2.1 Secrets
+
+A turn is written **verbatim** even when it carries a credential. It is then **held**, never served:
+
+```json
+{"v":1,"id":"trc_aaaaaaaa","ts":"2026-12-02T10:00:00Z","actor":"tqlap","role":"human",
+ "subject":"deploy.db",
+ "text":"connection string: postgres://admin:Hunter2Prod@db.internal:5432/shop",
+ "text_state":"quarantined","secret":["uri_credentials"]}
+```
+
+`ingest` detects eight kinds, high precision only: `private_key`, `uri_credentials`, `aws_access_key`,
+`github_token`, `jwt`, `bearer`, `api_key`, `password_param`. A detector that fires on ordinary prose would
+stop the day's work; a detector that misses a password is why the backstop in §10 exists.
+
+The person who reviews the day resolves each hold, one at a time:
+
+| Decision | Command | What the record becomes |
+|---|---|---|
+| **redact** | `akai quarantine --redact <id> --write` | `postgres://«secret:uri_credentials»@db.internal:5432/shop`; `redacted: true`, `redactions: [...]`, `text_state: live` |
+| **keep** | `akai quarantine --keep <id> --by <name> --write` | text unchanged; `text_state: live`; `secret_review.decision: keep` |
+
+Both write `secret_review: {by, at, decision}`. Keeping needs a name because it is a decision, not a default.
+
+```text
+ingest, secret found ──► quarantined   text verbatim, secret: [...]
+quarantine --redact  ──► live          redacted, redactions, secret_review(redact)
+quarantine --keep    ──► live          secret_review(keep)
+```
+
+A quarantined trace **never decays and never expires**: the text is still waiting for a person, and dropping
+it would resolve the question by destroying it. No note may cite a held trace (`QUARANTINED`, block), so the
+hold costs service, never evidence.
 
 ## 3. Note frontmatter
 
@@ -298,6 +338,9 @@ envelope.
 
 1. `akai check` reports `BAD-FORMAT` (block) for any note that breaks §3, §4 or §5, with the field named.
    `akai status` reports `STORE_MISSING` or `STORE_INVALID` when the marker is absent or wrong.
+   `akai check` reports `QUARANTINED` for a held trace or a note citing one, and `UNREDACTED` for a live
+   trace that matches a secret pattern with no `keep` on record — the backstop for a store written by
+   another path, or before this rule existed.
 2. `tools/akai/tests/` holds one valid example of every artifact, linted clean, plus a test that the signal
    table here and in 10 agree with the code.
 3. A change to a shape starts in this file. The code follows, never the other way round.

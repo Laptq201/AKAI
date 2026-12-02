@@ -42,6 +42,8 @@ not change the verdict.
 | `BROKEN-CITE` | block | a citation does not resolve | human, or the ingest that broke it | no |
 | `DOC-MISSING` | block | a cited document no longer exists | human | no |
 | `CITATION-GONE` | block | a cited trace expired; its text is gone | human re-verifies | no |
+| `QUARANTINED` | block | a trace is held for secret review, or a note cites one | human reviews | no |
+| `UNREDACTED` | block | a live trace matches a secret pattern with no `keep` on record | human reviews | no |
 | `DOC-CHANGED` | warn | the document's `sha256` differs from the cited one | human re-reads, then re-derives | propose only |
 | `CODE-CHANGED` | warn | `HEAD` differs from `verified_by` and a cited file changed | re-derive with AOI | yes, via AOI |
 | `NEW-EVIDENCE` | warn | a newer trace on the same `subject` | review, then supersede or confirm | propose only |

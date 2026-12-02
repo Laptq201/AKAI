@@ -47,7 +47,7 @@ Field rules:
 | Field | Type | Rule |
 |---|---|---|
 | `contract` | string | constant `akai/1`; a client that does not know it must stop |
-| `command` | string | `lint` · `ask` · `close` · `resolve` · `status` · `version` |
+| `command` | string | `lint` · `ask` · `close` · `resolve` · `status` · `quarantine` · `version` |
 | `verdict` | enum | `ok` · `warn` · `block` · `error` |
 | `scope` | array | what was read; always explicit, never "the whole disk" |
 | `summary` | object | counts; `signals` = findings total |
@@ -113,6 +113,8 @@ Fixed names. Adding one is a contract change.
 | `BROKEN-CITE` | block | a citation does not resolve |
 | `DOC-MISSING` | block | a cited doc no longer exists |
 | `CITATION-GONE` | block | a cited trace was expired; text is gone |
+| `QUARANTINED` | block | a trace is held for secret review, or a note cites one |
+| `UNREDACTED` | block | a live trace still matches a secret pattern and no human accepted it |
 | `DOC-CHANGED` | warn | doc hash differs from the one the note cited |
 | `CODE-CHANGED` | warn | commit differs from `verified_by` |
 | `NEW-EVIDENCE` | warn | a newer trace on the same `subject` |

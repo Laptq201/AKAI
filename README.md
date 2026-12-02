@@ -1,7 +1,8 @@
 # AKAI
 
-**Status: planning, with a P0 tool.** `tools/akai/akai.py` implements `lint` and `status` for contract
-`akai/1` (deterministic, stdlib only, no model). `close`, `ask` and `resolve` are specified, not implemented.
+**Status: planning, with a P0 tool.** `tools/akai/akai.py` implements `lint`, `status` and `quarantine` for
+contract `akai/1` (deterministic, stdlib only, no model). `close`, `ask` and `resolve` are specified, not
+implemented.
 This repository carries its own store at `.akai/store.json`.
 
 AKAI is the successor to [akame](../akame): where akame is an agent for one team's DevOps work, AKAI is a
@@ -33,7 +34,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 | [PLAN/07-reference-zero-mem.md](PLAN/07-reference-zero-mem.md) | Reading note on the Zero-Mem paper |
 | [PLAN/08-direction-zero-mem-jev-mem.md](PLAN/08-direction-zero-mem-jev-mem.md) | The direction: Zero-Mem retrieval, Jev-Mem control, a state layer |
 | [PLAN/09-json-contract.md](PLAN/09-json-contract.md) | Contract `akai/1`: envelope, verdict, exit codes, citations, client duties |
-| [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 16 signals, state machine |
+| [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 18 signals, state machine |
 | [PLAN/11-donors.md](PLAN/11-donors.md) | What AKAI takes from CROW, Jev-Mem and Zero-Mem, and under which licence |
 | [PLAN/12-lifecycle.md](PLAN/12-lifecycle.md) | One project, fifteen steps: the whole loop, with real output |
 | [PLAN/13-formats.md](PLAN/13-formats.md) | The formats, frozen at v1: trace, note, freeze, proposal batch |
@@ -42,7 +43,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 
 | Path | What it is |
 |---|---|
-| `tools/akai/akai.py` | The tool: `lint`, `status`, `version`; stdlib only, one JSON object per call |
+| `tools/akai/akai.py` | The tool: `lint`, `status`, `quarantine`, `version`; stdlib only, one JSON object per call |
 | `.akai/store.json` | This repository's marker: format 1, `notes/`, docs in `PLAN/` |
 | `tools/akai/demo/flow.py` | The walkthrough in `PLAN/12`: runs the full loop and prints it |
 | `tools/akai/tests/` | Contract tests and one valid example of every artifact |

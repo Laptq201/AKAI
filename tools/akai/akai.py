@@ -33,6 +33,8 @@ SEVERITY = {
     "BROKEN-CITE": "block",
     "DOC-MISSING": "block",
     "CITATION-GONE": "block",
+    "QUARANTINED": "block",
+    "UNREDACTED": "block",
     "DOC-CHANGED": "warn",
     "CODE-CHANGED": "warn",
     "NEW-EVIDENCE": "warn",
@@ -65,7 +67,51 @@ ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}")
 STORE_FILE = ".akai/store.json"
 STORE_REQUIRED = ("format", "project", "notes", "traces")
 TRACE_ROLES = {"human", "ai", "tool", "system"}
-TEXT_STATES = {"live", "cold", "expired"}
+TEXT_STATES = {"live", "cold", "expired", "quarantined"}
+PLACEHOLDER = "\u00absecret:{kind}\u00bb"
+
+# High precision only: a false positive blocks a real turn, and a check that cries wolf
+# gets turned off. Ordered longest-first so a private key is not cut in the middle.
+SECRETS = {
+    "private_key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    # the user:pass part only, so the marker sits where the credential was and the URL stays readable
+    "uri_credentials": r"(?<=://)[^\s/:@\u00ab]+:[^\s/@\u00ab]+(?=@)",
+    "aws_access_key": r"\bAKIA[0-9A-Z]{16}\b",
+    "github_token": r"\bgh[pousr]_[A-Za-z0-9]{36,}\b",
+    "jwt": r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+    "bearer": r"\bBearer\s+[A-Za-z0-9._~+/=-]{20,}",
+    "api_key": r"\b(?:sk|rk)-(?:proj-)?[A-Za-z0-9_-]{20,}\b",
+    "password_param": r"[?&](?:password|passwd|pwd|api_key|apikey|token)=[^&\s]+",
+}
+COMBINED = re.compile("|".join(f"(?P<{k}>{v})" for k, v in SECRETS.items()), re.I)
+
+
+def _secret_matches(text: str):
+    """One pass over every pattern. A match that overlaps an existing marker is not a secret."""
+    for m in COMBINED.finditer(text or ""):
+        if "\u00ab" in m.group(0):
+            continue
+        yield m
+
+
+def find_secrets(text: str) -> list[str]:
+    """Which kinds of secret appear in `text`, in a stable order. Never returns duplicates."""
+    out: list[str] = []
+    for m in _secret_matches(text):
+        if m.lastgroup not in out:
+            out.append(m.lastgroup)
+    return out
+
+
+def redact_text(text: str) -> str:
+    """Replace every secret with a visible marker: the turn survives, the secret does not."""
+    text, out, pos = text or "", [], 0
+    for m in _secret_matches(text):
+        out.append(text[pos:m.start()])
+        out.append(PLACEHOLDER.format(kind=m.lastgroup))
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out)
 
 
 # ----------------------------------------------------------------- envelope
@@ -245,6 +291,20 @@ def load_traces(dirs: list[str], root: Path | None = None) -> tuple[dict, list[d
                     bad.append(f"line {i}: text_state={obj.get('text_state')!r}")
                 else:
                     out[obj["id"]] = obj
+                    rel = str(f.relative_to(root)) if root and f.is_relative_to(root) else str(f)
+                    if obj["text_state"] == "quarantined":
+                        kinds = ", ".join(obj.get("secret") or find_secrets(obj.get("text", ""))) or "unknown"
+                        findings.append(finding(
+                            obj["id"], rel, "QUARANTINED",
+                            f"held for secret review since {obj['ts'][:10]} ({kinds}); not servable",
+                            f"akai quarantine --redact {obj['id']} --write, or --keep {obj['id']} --by <you> --write"))
+                    elif ((obj.get("secret_review") or {}).get("decision") != "keep"
+                          and find_secrets(obj.get("text", ""))):
+                        kinds = ", ".join(find_secrets(obj["text"]))
+                        findings.append(finding(
+                            obj["id"], rel, "UNREDACTED",
+                            f"live trace still contains a secret ({kinds}) and no human signed off on keeping it",
+                            f"akai quarantine --redact {obj['id']} --write"))
             if bad:
                 rel = str(f.relative_to(root)) if root and f.is_relative_to(root) else str(f)
                 shown = "; ".join(bad[:3]) + (f"; +{len(bad) - 3} more" if len(bad) > 3 else "")
@@ -390,6 +450,11 @@ def lint_notes(root: Path, notes_dir: Path, traces: dict[str, dict] | None = Non
                     out.append(finding(n["_id"], rel, "BROKEN-CITE",
                                        f"trace:{rest} not found in any trace store",
                                        "restore the trace, or re-derive the note", **ev))
+                elif t.get("text_state") == "quarantined":
+                    out.append(finding(n["_id"], rel, "QUARANTINED",
+                                       f"trace:{rest} is held for secret review, so it cannot back a claim",
+                                       "resolve the trace first: akai quarantine --redact " + rest,
+                                       **ev))
                 elif t.get("text_state") == "expired":
                     out.append(finding(n["_id"], rel, "CITATION-GONE",
                                        f"trace:{rest} expired on {t.get('expired_at', '?')}; verbatim text is gone",
@@ -461,6 +526,159 @@ def lint_vendor(root: Path) -> list[dict]:
     return out
 
 
+
+# ----------------------------------------------------------------- secrets
+def trace_files(dirs: list[str], root: Path) -> list[Path]:
+    out: list[Path] = []
+    for d in dirs:
+        base = Path(d) if Path(d).is_absolute() else root / d
+        if base.is_dir():
+            out += sorted(base.rglob("*.jsonl"))
+    return out
+
+
+def iter_traces(paths: list[Path]):
+    for f in paths:
+        for line in f.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and obj.get("id"):
+                yield f, obj
+
+
+def today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def git_user(top: Path) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(top), "config", "user.name"],
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
+def rewrite_trace(path: Path, tid: str, new: dict) -> None:
+    """Replace exactly one line, leaving every other byte of the file alone."""
+    out = []
+    for line in path.read_text().splitlines():
+        if line.strip():
+            try:
+                o = json.loads(line)
+            except json.JSONDecodeError:
+                o = None
+            if isinstance(o, dict) and o.get("id") == tid:
+                out.append(json.dumps(new, ensure_ascii=False))
+                continue
+        out.append(line)
+    path.write_text("\n".join(out) + "\n")
+
+
+def cmd_quarantine(args) -> int:
+    root = Path(args.root).resolve()
+    store: dict = {}
+    if not args.traces:
+        try:
+            found = find_store(root)
+        except StoreError as e:
+            print(json.dumps(fail("quarantine", "STORE_INVALID", str(e), "fix .akai/store.json"),
+                             ensure_ascii=False))
+            return 3
+        if found:
+            root, store, _ = found
+    dirs = list(args.traces) or [store.get("traces", ".akai/traces")]
+    paths = trace_files(dirs, root)
+    if not paths:
+        print(json.dumps(fail("quarantine", "NOT_FOUND", f"no *.jsonl under {', '.join(dirs)}",
+                              "pass --traces <dir>, or create the store"), ensure_ascii=False))
+        return 3
+
+    all_traces = list(iter_traces(paths))
+    pending = [(f, o) for f, o in all_traces if o.get("text_state") == "quarantined"]
+    tid = args.redact or args.keep
+
+    if not tid:
+        findings = []
+        for f, o in pending:
+            kinds = ", ".join(o.get("secret") or find_secrets(o.get("text", ""))) or "unknown"
+            findings.append(finding(o["id"], str(f), "QUARANTINED",
+                                    f"held since {o['ts'][:10]} ({kinds}); not servable",
+                                    f"akai quarantine --redact {o['id']} --write"))
+        verdict = "block" if pending else "ok"
+        env = envelope("quarantine", verdict=verdict, findings=findings,
+                       summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0,
+                                "block": len(pending), "info": 0, "signals": len(pending)},
+                       next_actions=([{"command": "akai quarantine --redact <id> --write",
+                                       "why": f"{len(pending)} trace(s) wait for a human"}]
+                                     if pending else []))
+        if args.text:
+            print(f"akai quarantine ({CONTRACT}) — verdict: {verdict.upper()}")
+            if not pending:
+                print("  nothing held: no trace is waiting for secret review")
+            for f_, o in pending:
+                kinds = ", ".join(o.get("secret") or find_secrets(o.get("text", ""))) or "unknown"
+                print(f"  HOLD {o['id']}  {o['ts'][:16]}  {o.get('actor')}  [{kinds}]")
+                print(f"       {redact_text(o['text'])[:100]}")   # never echo the value itself
+        else:
+            print(json.dumps(env, ensure_ascii=False, indent=2))
+        return EXIT[verdict]
+
+    hit = [(f, o) for f, o in all_traces if o["id"] == tid]
+    if not hit:
+        print(json.dumps(fail("quarantine", "NOT_FOUND", f"no trace with id {tid}",
+                              "akai quarantine  — lists the ids"), ensure_ascii=False))
+        return 3
+    f, obj = hit[0]
+    if obj.get("text_state") != "quarantined":
+        print(json.dumps(fail("quarantine", "NOT_QUARANTINED",
+                              f"{tid} has text_state={obj.get('text_state')!r}, not quarantined",
+                              "only a held trace can be resolved"), ensure_ascii=False))
+        return 3
+
+    by = args.by or git_user(root)
+    decision = "redact" if args.redact else "keep"
+    if decision == "keep" and not by:
+        print(json.dumps(fail("quarantine", "USAGE", "keeping a secret needs a name in the record",
+                              "pass --by <you>"), ensure_ascii=False))
+        return 3
+
+    new = dict(obj)
+    new["secret_review"] = {"by": by or "unknown", "at": today(), "decision": decision}
+    new["text_state"] = "live"
+    if decision == "redact":
+        kinds = obj.get("secret") or find_secrets(obj.get("text", ""))
+        new["redacted"] = True
+        new["redactions"] = kinds
+        new["text"] = redact_text(obj.get("text", ""))
+
+    if args.text or not args.write:
+        print(f"akai quarantine ({CONTRACT}) — {decision} {tid}" + ("" if args.write else "  [dry run]"))
+        print(f"  file    {f}")
+        print(f"  kinds   {', '.join(obj.get('secret') or find_secrets(obj.get('text', '')))}")
+        if decision == "redact":
+            print(f"  after   {new['text']}")
+        else:
+            print("  after   (unchanged; verbatim, on the record)")
+        print(f"  record  secret_review={new['secret_review']}")
+    if not args.write:
+        print("  (pass --write to apply)")
+        return 0
+    rewrite_trace(f, tid, new)
+    if not args.text:
+        print(json.dumps(envelope("quarantine", summary={
+            "notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0, "info": 0, "signals": 0},
+            findings=[], next_actions=[{"command": "akai lint", "why": "confirm the store is clean"}]),
+            ensure_ascii=False, indent=2))
+    else:
+        print("  applied")
+    return 0
+
+
 # ----------------------------------------------------------------- output
 def render_text(env: dict, max_findings: int = 50) -> str:
     lines = []
@@ -509,6 +727,15 @@ def main(argv: list[str]) -> int:
     sp.add_argument("--root", default=".", help="where to start looking upward")
     sp.add_argument("--text", action="store_true", help="human output instead of JSON")
 
+    qp = sub.add_parser("quarantine", help="list, or resolve, traces held for secret review")
+    qp.add_argument("--redact", metavar="TRACE_ID", help="replace secrets with a visible marker")
+    qp.add_argument("--keep", metavar="TRACE_ID", help="keep the verbatim text, on the record")
+    qp.add_argument("--by", default="", help="who made the call; defaults to git user.name")
+    qp.add_argument("--write", action="store_true", help="apply; without it, a dry run")
+    qp.add_argument("--traces", action="append", default=[])
+    qp.add_argument("--root", default=".")
+    qp.add_argument("--text", action="store_true")
+
     for name in ("ask", "close", "resolve"):
         sub.add_parser(name, help=f"not implemented in {VERSION}")
     sub.add_parser("version")
@@ -552,6 +779,13 @@ def main(argv: list[str]) -> int:
         else:
             print(json.dumps(env, ensure_ascii=False, indent=2))
         return 0
+
+    if args.cmd == "quarantine":
+        if args.redact and args.keep:
+            print(json.dumps(fail("quarantine", "USAGE", "--redact and --keep are exclusive",
+                                  "pick one"), ensure_ascii=False))
+            return 3
+        return cmd_quarantine(args)
 
     if args.cmd == "version":
         print(json.dumps(envelope("version"), ensure_ascii=False))

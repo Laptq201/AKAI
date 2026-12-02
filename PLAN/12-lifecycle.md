@@ -12,7 +12,8 @@ working, what happens, in what order, and who does it?**
 
 | When | Step | Runs | LLM tokens |
 |---|---|---|---|
-| every chat turn | ingest | append one JSONL line | **0** |
+| every chat turn | ingest | append one JSONL line; a secret found means `quarantined` | **0** |
+| a secret is held | `quarantine` | list the holds; `--redact` or `--keep` per trace | **0** |
 | plan changes | `close --phase plan` | classify turns, propose or supersede notes | ~1 pass |
 | during implementation | **nothing** | code moves; notes are not touched | 0 |
 | feature is final | `akai freeze` | record `{feature, sha}` in the store | 0 |
@@ -45,6 +46,18 @@ not make a decision a code fact), a **fact** becomes `authority: code` with `ver
 
 The walkthrough below runs the **fallback** rhythm — one close per day — because `freeze` and a batch
 `close(do)` are not implemented yet. Every verdict in it is still the tool's.
+
+### 1.2 A secret stops the turn, not the day (D-25)
+
+```text
+ingest, secret found  ──►  quarantined   text verbatim, secret: ["uri_credentials"]
+akai quarantine       ──►  the list      who, when, which kind — never the value
+  --redact  ──► live   postgres://«secret:uri_credentials»@db.internal/shop
+  --keep    ──► live   text unchanged, secret_review: {by, at, decision: keep}
+```
+
+No note may cite a held trace, so the hold blocks service and nothing else. The review happens at the same
+close as everything else, which is why the table above has `quarantine` next to `close` and not instead of it.
 
 ## 2. The walkthrough
 
@@ -219,7 +232,36 @@ ask → {"verdict": "ok", "answer": "Chốt lại: vẫn giữ Fly.io, chưa chu
 
 The old note is not deleted. It stays queryable as history, with `superseded_by` pointing at the survivor.
 
-### Step 14 — day 40, an explanation trace expires
+### Step 14 — 2026-12-04, a secret arrives
+
+```text
++ trc_f6e1e8c1  2026-12-04T10:02:00Z  human  subject=None  cái này lấy từ dashboard của db: postgres://   [HELD]
+```
+
+The turn is written **verbatim** and marked `quarantined` (D-25). Ingestion does not edit what a person said;
+it refuses to serve it until a person decides.
+
+```text
+BLOCK .akai/traces/2026-12-04.jsonl  [QUARANTINED]
+      held for secret review since 2026-12-04 (uri_credentials); not servable
+      fix: akai quarantine --redact trc_f6e1e8c1 --write, or --keep trc_f6e1e8c1 --by <you> --write
+```
+
+Look at what is printed and what is not: the kind, the date, the id — never the value. A quarantine list that
+echoes passwords is a second leak.
+
+```text
+akai quarantine --redact trc_f6e1e8c1 --by tqlap --write
+  kinds   uri_credentials
+  after   cái này lấy từ dashboard của db: postgres://«secret:uri_credentials»@db.internal:5432/shop
+  record  secret_review={'by': 'tqlap', 'at': '2026-12-02T06:54:17Z', 'decision': 'redact'}
+```
+
+`--keep` is the other branch: the text stays verbatim and `secret_review.decision: keep` puts a name on the
+judgement. Either way lint goes quiet because a person decided, not because a tool guessed. The `at` is the
+machine's clock, not the scenario's date — an audit that accepts the caller's timestamp is not an audit.
+
+### Step 15 — day 40, an explanation trace expires
 
 ```text
 expire trc_06dd62f8: chữ gốc bị xoá, stub còn lại, id vẫn còn
@@ -232,7 +274,7 @@ Decision and preference traces are kept verbatim forever. An explanation is kept
 it; when it expires, the note that cited it loses its evidence and is blocked. The failure is **loud**:
 `CITATION-GONE`, never a quiet answer from memory.
 
-### Step 15 — final state
+### Step 16 — final state
 
 ```text
 {'notes': 4, 'docs': 1, 'servable': 2, 'warn': 0, 'block': 1, 'info': 0}
@@ -277,6 +319,7 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 | Piece | Status |
 |---|---|
 | files on disk, hashes, commits, trace store | real |
+| `quarantine`, and the redaction in step 14 | real, in `akai.py` |
 | every verdict and signal in §2 | real, computed by `akai.py` |
 | `close`, `ask`, `resolve` | ~60 lines in the demo; the contract output is what P1 must produce |
 | `freeze`, `close --phase do`, batch `resolve` | **not implemented, not in the demo** (D-23). The demo closes at day end, the fallback rhythm |
@@ -289,6 +332,7 @@ Running the walkthrough required four signals that were already specified in `10
 | `BROKEN-CITE`, `CITATION-GONE` | a `trace:` citation could not be checked |
 | `NEW-EVIDENCE` | a newer trace on the same `subject` had to surface before `close` runs |
 | `CODE-CHANGED` (overlap) | the old code warned on any HEAD move and mis-parsed `code:<sha>#<path>` |
+| `QUARANTINED`, `UNREDACTED` | committing traces means committing the conversation (D-25) |
 
 Both are now implemented and covered by the walkthrough; neither was a behaviour change to the rules.
 

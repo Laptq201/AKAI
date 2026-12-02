@@ -64,6 +64,8 @@ class TestAgreement(unittest.TestCase):
             self.assertIn(f"`{authority}`", text)
         for kind in akai.TYPES:
             self.assertIn(f"`{kind}`", text)
+        for st in akai.TEXT_STATES:
+            self.assertIn(f"`{st}`", text, f"text_state {st} is in the code, not in 13-formats.md")
 
 
 class TestExitFollowsVerdict(unittest.TestCase):
@@ -182,6 +184,99 @@ class TestStore(unittest.TestCase):
             (root / ".akai" / "traces" / "x.jsonl").write_text("")
             code, env = run("status", "--root", str(root))
             self.assertEqual((code, env["error"]["code"]), (3, "STORE_MISSING"))
+
+
+SECRET = "postgres://admin:Hunter2Prod@db.internal:5432/shop"
+
+
+def trace(tid="trc_aaaaaaaa", text="deploy lên CMC", state="live", **extra) -> dict:
+    o = {"v": 1, "id": tid, "ts": "2026-12-01T10:00:00Z", "actor": "tqlap", "role": "human",
+         "subject": "deploy.db", "text": text, "text_state": state}
+    o.update(extra)
+    return o
+
+
+class TestSecrets(unittest.TestCase):
+    """A secret is written verbatim, held, and resolved by a person. Never dropped silently."""
+
+    def store(self, d, *traces, note=None):
+        root = Path(d)
+        (root / ".akai/traces").mkdir(parents=True)
+        (root / "notes").mkdir()
+        (root / ".akai/store.json").write_text(json.dumps(
+            {"format": 1, "project": "demo", "notes": "notes", "traces": ".akai/traces"}))
+        (root / ".akai/traces/2026-12-01.jsonl").write_text(
+            "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in traces))
+        if note:
+            (root / "notes" / f"{note['id']}.md").write_text(note["text"])
+        return root
+
+    def test_find_and_redact(self):
+        self.assertEqual(akai.find_secrets(f"dsn {SECRET} ok"), ["uri_credentials"])
+        self.assertEqual(akai.find_secrets("https://example.com/a"), [])
+        red = akai.redact_text(f"dsn {SECRET} ok")
+        self.assertIn("«secret:uri_credentials»", red)
+        self.assertNotIn("Hunter2Prod", red)
+        self.assertIn("db.internal", red)              # the host survives, only the credential goes
+        self.assertEqual(akai.find_secrets(red), [])   # redacting twice is a no-op
+
+    def test_live_secret_without_review_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.store(d, trace(text=f"dsn {SECRET}"))
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual(code, 2)
+            self.assertIn("UNREDACTED", {f["signal"] for f in env["findings"]})
+
+    def test_quarantined_is_blocked_and_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.store(d, trace(text=f"dsn {SECRET}", state="quarantined",
+                                       secret=["uri_credentials"]))
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual(code, 2)
+            f = [x for x in env["findings"] if x["signal"] == "QUARANTINED"]
+            self.assertIn("uri_credentials", f[0]["why"])
+            code, env = run("quarantine", "--root", str(root))
+            self.assertEqual((code, env["verdict"]), (2, "block"))
+
+    def test_redact_write_clears_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.store(d, trace(text=f"dsn {SECRET}", state="quarantined",
+                                       secret=["uri_credentials"]))
+            code, env = run("quarantine", "--root", str(root), "--redact", "trc_aaaaaaaa",
+                            "--by", "tqlap", "--write")
+            self.assertEqual(code, 0, env)
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual((code, env["verdict"]), (0, "ok"), env["findings"])
+            stored = json.loads((root / ".akai/traces/2026-12-01.jsonl").read_text())
+            self.assertNotIn("Hunter2Prod", stored["text"])
+            self.assertEqual(stored["redactions"], ["uri_credentials"])
+            self.assertTrue(stored["redacted"])
+            self.assertEqual(stored["secret_review"]["by"], "tqlap")
+
+    def test_keep_needs_a_name_and_then_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.store(d, trace(text=f"dsn {SECRET}", state="quarantined",
+                                       secret=["uri_credentials"]))
+            code, env = run("quarantine", "--root", str(root), "--keep", "trc_aaaaaaaa")
+            self.assertEqual((code, env["error"]["code"]), (3, "USAGE"))
+            code, env = run("quarantine", "--root", str(root), "--keep", "trc_aaaaaaaa",
+                            "--by", "tqlap", "--write")
+            self.assertEqual(code, 0, env)
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual((code, env["verdict"]), (0, "ok"), env["findings"])
+
+    def test_a_note_may_not_cite_a_held_trace(self):
+        with tempfile.TemporaryDirectory() as d:
+            note = {"id": "note_a", "text":
+                    "---\nformat: 1\nid: note_a\nkey: deploy.db\ntype: fact\nstate: unverified\n"
+                    "authority: human\nvalid_from: 2026-12-01\ncreated_at: 2026-12-01T00:00:00Z\n"
+                    "sources:\n  - trace:trc_aaaaaaaa\n---\n\nDb la gi.\n"}
+            root = self.store(d, trace(text=f"dsn {SECRET}", state="quarantined",
+                                       secret=["uri_credentials"]), note=note)
+            code, env = run("lint", "--root", str(root))
+            sigs = {f["signal"] for f in env["findings"]}
+            self.assertIn("QUARANTINED", sigs)
+            self.assertIn("cannot back a claim", " ".join(f["why"] for f in env["findings"]))
 
 
 class TestArtifacts(unittest.TestCase):
