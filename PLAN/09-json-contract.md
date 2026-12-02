@@ -47,7 +47,7 @@ Field rules:
 | Field | Type | Rule |
 |---|---|---|
 | `contract` | string | constant `akai/1`; a client that does not know it must stop |
-| `command` | string | `lint` · `ask` · `close` · `resolve` · `version` |
+| `command` | string | `lint` · `ask` · `close` · `resolve` · `status` · `version` |
 | `verdict` | enum | `ok` · `warn` · `block` · `error` |
 | `scope` | array | what was read; always explicit, never "the whole disk" |
 | `summary` | object | counts; `signals` = findings total |
@@ -56,6 +56,7 @@ Field rules:
 | `citations` | array of refs | every claim in `answer` must be covered by one |
 | `caveats` | array of strings | warn-level issues **that affect this answer** |
 | `withheld` | array | notes not served, with the reason |
+| `store` | object or null | `status` payload: root, file, format, project, counts. Null elsewhere |
 | `error` | object or null | `{ "code", "message", "fix" }` |
 | `next_actions` | array | `{ "command", "why" }`, highest value first |
 
@@ -171,7 +172,8 @@ a `severity` is `akai/2`. A client sends its expected contract on the command li
 |---|---|
 | `USAGE` | bad arguments |
 | `NOT_FOUND` | a target path does not exist |
-| `STORE_MISSING` | no traces/ or notes/ root to read |
+| `STORE_MISSING` | no traces/ or notes/ root to read, and no `.akai/store.json` upward |
+| `STORE_INVALID` | `.akai/store.json` exists but is malformed or of an unknown format |
 | `CONTRACT_MISMATCH` | the client and the tool disagree on the contract |
 | `NOT_IMPLEMENTED` | the command exists in the contract but not yet in the tool |
 | `INTERNAL` | anything else; `message` must be self-contained |

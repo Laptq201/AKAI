@@ -1,11 +1,12 @@
 AKAI — một ngày làm việc, chạy thật trên đĩa
-root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api
+root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 0 · day zero · 2026-12-01 09:00 — repo có code và doc, store rỗng
 ──────────────────────────────────────────────────────────────────────────────
-  repo shop-api: 2 file, HEAD 25fd202
-  .akai/notes rỗng — chưa có note nào, đó là trạng thái hợp lệ
+  repo shop-api: 2 file, HEAD 0e22989
+  .akai/store.json đánh dấu repo này dùng AKAI (D-24)
+  notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 1 · 09:12 — chat diễn ra. Chỉ ghi trace, không tóm tắt
@@ -14,7 +15,7 @@ STEP 1 · 09:12 — chat diễn ra. Chỉ ghi trace, không tóm tắt
   + trc_be5e6241  2026-12-01T09:12:00Z  human       subject=deploy.platform  Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ l
   + trc_06dd62f8  2026-12-01T09:14:00Z  ai          subject=ci.pipeline  CI hiện chạy GitHub Actions, cache layer nằm
   + trc_04868eda  2026-12-01T09:20:00Z  human       subject=retry.policy  Nhớ là retry 3 lần exponential, không phải l
-  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
+  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 2 · 18:00 — close: gọt cuối ngày
@@ -71,12 +72,12 @@ STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời
   {"verdict": "ok", "answer": "Nhớ là retry 3 lần exponential, không phải linear.", "caveats": []}
     cite note:note_2026-12-01_retry_policy
     cite trace:trc_04868eda
-    cite code:25fd202#src/config.py
+    cite code:0e22989#src/config.py
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 7 · 2026-12-02 10:00 — commit mới đụng docs/deploy.md và src/config.py
 ──────────────────────────────────────────────────────────────────────────────
-  HEAD 4929acd
+  HEAD 091d47b
   hai note cite file đã đổi → warn; note CI không cite gì đã đổi → im lặng
 akai lint (akai/1) — verdict: WARN
   scope  notes  notes  (3 files)
@@ -87,7 +88,7 @@ akai lint (akai/1) — verdict: WARN
         docs/deploy.md changed since the note cited sha256:f805df327c06
         fix: re-read the doc, then update the note and the hash
   WARN  notes/note_2026-12-01_retry_policy.md  [CODE-CHANGED]  (last commit 2026-12-02)
-        verified on 25fd202, HEAD is 4929acd, and src/config.py changed since
+        verified on 0e22989, HEAD is 091d47b, and src/config.py changed since
         fix: re-derive code facts (AOI) and update the citation
 
 summary: 3 notes · 1 docs · 2 servable · 2 warn · 0 block · 0 info
@@ -108,7 +109,7 @@ STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải k
 STEP 9 · 10:10 — xác minh lại, không phải 'xoá warning'
 ──────────────────────────────────────────────────────────────────────────────
   re-verify note_2026-12-01_deploy_platform: re-read docs/deploy.md, new hash 2801cec5e6a4
-  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 4929acd
+  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 091d47b
 akai lint (akai/1) — verdict: OK
   scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
@@ -215,6 +216,7 @@ KẾT — số note và verdict cuối
 
 ══════════════════════════════════════════════════════════════════════════════
 File cuối cùng trên đĩa:
+  .akai/store.json
   .akai/traces/2026-12-01.jsonl
   .akai/traces/2026-12-03.jsonl
   docs/deploy.md
@@ -224,4 +226,4 @@ File cuối cùng trên đĩa:
   notes/note_2026-12-03_deploy_platform.md
   src/config.py
 
-workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api
+workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-91rssfm3/shop-api

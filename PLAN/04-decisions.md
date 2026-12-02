@@ -31,6 +31,7 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-21 | How are CROW, Jev-Mem and Zero-Mem used? | Ideas only from CROW (AGPL); MIT code may be vendored from Jev-Mem; Zero-Mem ideas only | 3 | decided |
 | D-22 | What is the format between the layers? | **JSON**, one machine format: JSONL traces, JSON contract, Markdown+YAML only for human-facing notes | 1 | decided |
 | D-23 | When does memory get distilled — a clock, or a phase boundary? | **A phase boundary**: `close(plan)` any time, `close(do)` only at an `akai freeze` record. Code citations are minted only against a frozen commit | 4 | decided |
+| D-24 | How do you know a repository uses AKAI? | **`.akai/store.json`, discovered upward like `git`**. `notes/` or a stray `.akai/` is not a marker | 2 | decided |
 
 **Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
 
@@ -413,3 +414,40 @@ that wanders, still gets distilled. It never mints code citations. The primary r
 Rejected: closing DO continuously (noise, see above); closing DO on a merge commit (merges batch several
 features into one marker and cannot say which feature is final); closing DO on a git tag alone (depends on a
 convention the store cannot verify).
+
+## D-24 The marker is `.akai/store.json`
+
+Decided (user, 2026-12-02).
+
+A repository uses AKAI if, and only if, it contains `.akai/store.json` with `format: 1`. Nothing else counts:
+
+| Seen | Conclusion |
+|---|---|
+| `notes/` | nothing: a common directory name |
+| `.akai/traces/` | nothing reliable: no version, no roots |
+| `.akai/store.json`, valid | **this repo uses AKAI**, and here is where everything lives |
+| `.akai/store.json`, malformed or unknown `format` | `STORE_INVALID`: an error, never "no store" |
+
+Commands discover the store the way `git` does: walk upward from the working directory, stop at the first
+valid descriptor. In a monorepo the nearest store wins. `--root` moves the start; explicit
+`--notes`/`--docs`/`--traces` override discovery entirely, so `lint --docs paper` still works on any folder.
+
+`akai status` exists to answer the question in one command, from any subdirectory:
+
+```text
+akai status (akai/1) — verdict: OK
+  store   /work/shop-api/.akai/store.json  · format 1 · shop-api
+  notes   4
+  traces  12
+  freezes 1
+```
+
+The descriptor is optional for a store that is only ever driven with explicit paths; it is required for the
+store to be *findable*. That is why it is a marker and not a config file.
+
+Consequence, and the reason this is a decision rather than a convenience: traces must be committed, or a
+clone has `BROKEN-CITE` for every note. Committing traces means committing the conversation, so the ingest
+path must refuse secrets and redact before write. That precondition is part of accepting this marker.
+
+This supersedes the line in 13 §9 that said v1 would have no store descriptor: the reason given there ("a
+manifest would break `lint --docs paper`") was wrong — explicit paths take precedence, so it breaks nothing.

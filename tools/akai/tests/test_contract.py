@@ -124,6 +124,66 @@ class TestExitFollowsVerdict(unittest.TestCase):
             self.assertEqual(code, 2)
 
 
+class TestStore(unittest.TestCase):
+    """A repo uses AKAI iff .akai/store.json exists and parses. Nothing else counts."""
+
+    def make(self, d, **over):
+        root = Path(d)
+        (root / "notes").mkdir()
+        (root / "docs").mkdir()
+        (root / "docs" / "a.md").write_text("hello\n")
+        (root / "notes" / "note_a.md").write_text(
+            "---\nformat: 1\nid: note_a\nkey: a.b\ntype: fact\nstate: unverified\n"
+            "authority: human\nvalid_from: 2026-12-01\ncreated_at: 2026-12-01T00:00:00Z\n"
+            "sources: []\n---\nx\n")
+        (root / ".akai").mkdir()
+        data = {"format": 1, "project": "demo", "notes": "notes",
+                "docs": ["docs"], "traces": ".akai/traces"}
+        data.update(over)
+        (root / ".akai" / "store.json").write_text(json.dumps(data))
+        return root
+
+    def test_status_walks_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.make(d)
+            sub = root / "src" / "deep"
+            sub.mkdir(parents=True)
+            code, env = run("status", "--root", str(sub))
+            self.assertEqual((code, env["verdict"]), (0, "ok"))
+            self.assertEqual(env["store"]["project"], "demo")
+            self.assertEqual(env["store"]["notes"], 1)
+            self.assertEqual(env["store"]["docs"], 1)
+
+    def test_lint_uses_the_store_when_given_no_dirs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.make(d)
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual(code, 0, env["findings"])
+            self.assertEqual(env["summary"]["notes"], 1)
+
+    def test_wrong_format_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.make(d, format=2)
+            code, env = run("status", "--root", str(root))
+            self.assertEqual((code, env["error"]["code"]), (3, "STORE_INVALID"))
+            code, env = run("lint", "--root", str(root))
+            self.assertEqual((code, env["error"]["code"]), (3, "STORE_INVALID"))
+
+    def test_this_repository_has_a_valid_store(self):
+        code, env = run("status", "--root", str(ROOT))
+        self.assertEqual((code, env["verdict"]), (0, "ok"))
+        self.assertEqual(env["store"]["project"], "akai")
+
+    def test_no_store_is_not_a_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "notes").mkdir()
+            (root / ".akai" / "traces").mkdir(parents=True)   # a stray .akai is not a marker
+            (root / ".akai" / "traces" / "x.jsonl").write_text("")
+            code, env = run("status", "--root", str(root))
+            self.assertEqual((code, env["error"]["code"]), (3, "STORE_MISSING"))
+
+
 class TestArtifacts(unittest.TestCase):
     def test_traces_match_format_1(self):
         for f in (FIXTURES / ".akai/traces").glob("*.jsonl"):

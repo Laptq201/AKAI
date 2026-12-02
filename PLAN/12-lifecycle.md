@@ -54,10 +54,12 @@ Project: `shop-api`, two files, one commit. Key `deploy.platform` ends up contes
 
 ```text
 repo shop-api: 2 file, HEAD 046b1fa
-.akai/notes rỗng — chưa có note nào, đó là trạng thái hợp lệ
+.akai/store.json đánh dấu repo này dùng AKAI (D-24)
+notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ
 ```
 
 A store with no notes is valid. Nothing has to be migrated: documents stay documents (D-20, `10-invariants.md` §0).
+From here on, `akai` finds the store by walking up to `.akai/store.json` (D-24); no command passes paths by hand.
 
 ### Step 1 — 09:12, a conversation, recorded but not summarised
 

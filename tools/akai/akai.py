@@ -46,8 +46,24 @@ STATES = {"active", "superseded", "archived", "deleted", "unverified"}
 TYPES = {"decision", "fact", "preference", "reference", "proposal", "question"}
 AUTHORITIES = {"code", "doc", "human", "human-attested", "chat"}
 SOURCE_KINDS = {"code", "doc", "trace", "ext"}
+# The citation grammar, frozen in 09 §5 and 13 §5. A citation that does not match its
+# own shape cannot be checked, so it is BAD-FORMAT rather than a silent BROKEN-CITE.
+CITE = {
+    "code": re.compile(r"code:([0-9a-f]{4,40})#([^#\s]+)"),
+    "doc": re.compile(r"doc:([^@\s]+)@sha256:([0-9a-f]{12})"),
+    "trace": re.compile(r"trace:(trc_[0-9a-f]{8,})"),
+    "ext": re.compile(r"ext:(https?://[^@\s]+)@sha256:([0-9a-f]{12})"),
+}
+CITE_SHAPE = {
+    "code": "code:<commit>#<path>",
+    "doc": "doc:<path>@sha256:<12 hex>",
+    "trace": "trace:<trace_id>",
+    "ext": "ext:<url>@sha256:<12 hex>",
+}
 KEY_RE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z0-9_][a-z0-9_-]*)+")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}")
+STORE_FILE = ".akai/store.json"
+STORE_REQUIRED = ("format", "project", "notes", "traces")
 TRACE_ROLES = {"human", "ai", "tool", "system"}
 TEXT_STATES = {"live", "cold", "expired"}
 
@@ -67,6 +83,7 @@ def envelope(command: str, **kw) -> dict:
         "citations": [],
         "caveats": [],
         "withheld": [],
+        "store": None,
         "error": None,
         "next_actions": [],
     }
@@ -148,6 +165,52 @@ def finding(nid: str, path: str, signal: str, why: str, fix: str = "", **evidenc
     }
 
 
+class StoreError(Exception):
+    """A .akai/store.json exists but cannot be trusted."""
+
+
+def find_store(start: Path) -> tuple[Path, dict, Path] | None:
+    """Walk up like git; the nearest .akai/store.json wins. Returns (root, data, file)."""
+    for d in [start.resolve(), *start.resolve().parents]:
+        f = d / STORE_FILE
+        if not f.is_file():
+            continue
+        try:
+            data = json.loads(f.read_text())
+        except json.JSONDecodeError as e:
+            raise StoreError(f"{f} is not JSON: {e}") from e
+        if not isinstance(data, dict):
+            raise StoreError(f"{f} is not an object")
+        missing = [k for k in STORE_REQUIRED if k not in data]
+        if missing:
+            raise StoreError(f"{f} is missing {', '.join(missing)}")
+        if str(data["format"]) != "1":
+            raise StoreError(f"{f} says format {data['format']!r}; this tool reads format 1")
+        return d, data, f
+    return None
+
+
+def store_counts(root: Path, data: dict) -> dict:
+    def md(d):
+        p = root / d
+        return len(list(p.rglob("*.md"))) if p.is_dir() else 0
+
+    def files(d):
+        p = root / d
+        return sum(1 for f in p.rglob("*") if f.is_file()) if p.is_dir() else 0
+
+    traces = 0
+    tp = root / data.get("traces", ".akai/traces")
+    if tp.is_dir():
+        for f in tp.rglob("*.jsonl"):
+            traces += sum(1 for line in f.read_text().splitlines() if line.strip())
+    fp = root / data.get("freezes", ".akai/freezes.jsonl")
+    freezes = sum(1 for line in fp.read_text().splitlines() if line.strip()) if fp.is_file() else 0
+    return {"notes": md(data.get("notes", "notes")),
+            "docs": sum(files(d) for d in data.get("docs", []) or []),
+            "traces": traces, "freezes": freezes}
+
+
 TRACE_REQUIRED = ("v", "id", "ts", "actor", "role", "text", "text_state")
 
 
@@ -156,7 +219,8 @@ def load_traces(dirs: list[str], root: Path | None = None) -> tuple[dict, list[d
     out: dict[str, dict] = {}
     findings: list[dict] = []
     for d in dirs:
-        for f in sorted(Path(d).rglob("*.jsonl")):
+        base = Path(d) if Path(d).is_absolute() else (root or Path.cwd()) / d
+        for f in sorted(base.rglob("*.jsonl")):
             bad: list[str] = []
             for i, line in enumerate(f.read_text().splitlines(), 1):
                 line = line.strip()
@@ -261,8 +325,11 @@ def lint_notes(root: Path, notes_dir: Path, traces: dict[str, dict] | None = Non
         if not n.get("created_at"):
             problems.append("created_at is required")
         for s_ in n.get("sources") or []:
-            if s_.split(":", 1)[0] not in SOURCE_KINDS:
+            kind = str(s_).split(":", 1)[0]
+            if kind not in SOURCE_KINDS:
                 problems.append(f"source {s_!r}: only code/doc/trace/ext may be cited here")
+            elif not CITE[kind].fullmatch(str(s_)):
+                problems.append(f"source {s_!r} does not match {CITE_SHAPE[kind]}")
         if problems:
             out.append(finding(n["_id"], rel, "BAD-FORMAT",
                                "frontmatter does not match format 1: " + "; ".join(problems),
@@ -438,6 +505,10 @@ def main(argv: list[str]) -> int:
     lp.add_argument("--text", action="store_true", help="human output instead of JSON")
     lp.add_argument("--max-findings", type=int, default=50)
 
+    sp = sub.add_parser("status", help="report the store found from here, without linting")
+    sp.add_argument("--root", default=".", help="where to start looking upward")
+    sp.add_argument("--text", action="store_true", help="human output instead of JSON")
+
     for name in ("ask", "close", "resolve"):
         sub.add_parser(name, help=f"not implemented in {VERSION}")
     sub.add_parser("version")
@@ -451,6 +522,37 @@ def main(argv: list[str]) -> int:
                               f"client expects {args.contract}, tool speaks {CONTRACT}",
                               f"pass --contract {CONTRACT} or upgrade the client"), ensure_ascii=False))
         return 3
+    if args.cmd == "status":
+        start = Path(args.root).resolve()
+        try:
+            found = find_store(start)
+        except StoreError as e:
+            print(json.dumps(fail("status", "STORE_INVALID", str(e),
+                                  "fix .akai/store.json, or delete it if this repo does not use AKAI"),
+                             ensure_ascii=False))
+            return 3
+        if not found:
+            print(json.dumps(fail("status", "STORE_MISSING", f"no .akai/store.json from {start} upward",
+                                  "create .akai/store.json (PLAN/13-formats.md §1.1) to mark this repo"),
+                             ensure_ascii=False))
+            return 3
+        root, data, f = found
+        info = {"root": str(root), "file": str(f.relative_to(root)), "format": data["format"],
+                "project": data["project"], **store_counts(root, data)}
+        env = envelope("status", scope=[{"path": str(f.relative_to(root)), "kind": "store", "files": 1}],
+                       store=info, summary={"notes": info["notes"], "docs": info["docs"], "servable": 0,
+                                            "warn": 0, "block": 0, "info": 0, "signals": 0})
+        if args.text:
+            print(f"akai status ({CONTRACT}) — verdict: OK")
+            print(f"  store   {info['root']}/{info['file']}  · format {info['format']} · {info['project']}")
+            print(f"  notes   {info['notes']}")
+            print(f"  docs    {info['docs']}")
+            print(f"  traces  {info['traces']}")
+            print(f"  freezes {info['freezes']}")
+        else:
+            print(json.dumps(env, ensure_ascii=False, indent=2))
+        return 0
+
     if args.cmd == "version":
         print(json.dumps(envelope("version"), ensure_ascii=False))
         return 0
@@ -462,16 +564,31 @@ def main(argv: list[str]) -> int:
         return 3
 
     root = Path(args.root).resolve()
-    if not args.notes and not args.docs:
+    notes_dirs, docs_dirs, trace_dirs = list(args.notes), list(args.docs), list(args.traces)
+    if not notes_dirs and not docs_dirs and not trace_dirs:
+        try:
+            found = find_store(root)
+        except StoreError as e:
+            print(json.dumps(fail("lint", "STORE_INVALID", str(e),
+                                  "fix .akai/store.json, or pass --notes/--docs explicitly"),
+                             ensure_ascii=False))
+            return 3
+        if found:
+            root, store, _ = found
+            notes_dirs = [store.get("notes", "notes")]
+            docs_dirs = list(store.get("docs", []) or [])
+            trace_dirs = [store.get("traces", ".akai/traces")]
+
+    if not notes_dirs and not docs_dirs:
         print(json.dumps(fail("lint", "USAGE", "nothing to lint", "add --notes <dir> and/or --docs <dir>"),
                          ensure_ascii=False))
         return 3
 
     scope, findings = [], []
     sum_notes = sum_docs = 0
-    traces, trace_findings = load_traces(args.traces, root)
+    traces, trace_findings = load_traces(trace_dirs, root)
     active_paths: set[str] = set()
-    for d in args.notes:
+    for d in notes_dirs:
         p = (root / d).resolve()
         if not p.exists():
             print(json.dumps(fail("lint", "NOT_FOUND", f"--notes {d} does not exist", "check the path"),
@@ -482,7 +599,7 @@ def main(argv: list[str]) -> int:
         sum_notes += meta["notes"]
         active_paths.update(meta["active_paths"])
         scope.append({"path": d, "kind": "notes", "files": meta["files"]})
-    for d in args.docs:
+    for d in docs_dirs:
         p = (root / d).resolve()
         if not p.exists():
             print(json.dumps(fail("lint", "NOT_FOUND", f"--docs {d} does not exist", "check the path"),
@@ -495,7 +612,7 @@ def main(argv: list[str]) -> int:
 
     if traces or trace_findings:
         findings += trace_findings
-        scope.append({"path": ", ".join(args.traces), "kind": "traces", "files": len(traces)})
+        scope.append({"path": ", ".join(trace_dirs), "kind": "traces", "files": len(traces)})
 
     vendor = lint_vendor(root)
     if vendor:

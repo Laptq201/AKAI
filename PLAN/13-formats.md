@@ -15,6 +15,8 @@ of a field is v2, and a file whose `format` (or `v`) is not `1` is `BAD-FORMAT`,
   notes/                          governed notes — human artifacts, reviewed in a PR, need frontmatter
     <note_id>.md
   .akai/                          machine artifacts — not read by people, not reviewed in a PR
+    store.json                    the marker: this repo uses AKAI, format 1, where things live
+    .gitignore                    ignores proposed/ by default
     traces/<YYYY-MM-DD>.jsonl     append-only trace store, one JSON object per line
     freezes.jsonl                 append-only freeze records (D-23)
     proposed/<date>_<feature>/    a pending close(do) batch, one directory per freeze
@@ -25,6 +27,63 @@ of a field is v2, and a file whose `format` (or `v`) is not `1` is `BAD-FORMAT`,
 
 Two roots, two regimes (D-20): `notes/` is AKAI-owned and reviewed by people; `.akai/` is machine-written.
 Both are plain files: `grep`, `jq` and `git diff` work on the store as it is.
+
+### 1.1 Store descriptor
+
+`.akai/store.json` is the **only** marker that a repository uses AKAI. `notes/` is a common directory name
+and proves nothing; a stray `.akai/` without this file proves nothing either.
+
+```json
+{
+  "format": 1,
+  "project": "shop-api",
+  "notes": "notes",
+  "docs": ["PLAN", "docs"],
+  "traces": ".akai/traces",
+  "freezes": ".akai/freezes.jsonl",
+  "created_at": "2026-12-01T09:00:00Z"
+}
+```
+
+| Field | Type | Req | Rule |
+|---|---|---|---|
+| `format` | int | yes | `1`; anything else is `STORE_INVALID`, never guessed |
+| `project` | string | yes | the name a person recognises |
+| `notes` | path | yes | the governed note root, relative to the directory holding `.akai/` |
+| `docs` | list of paths | no | default document roots for `check`; empty means "no default docs" |
+| `traces` | path | yes | the trace root |
+| `freezes` | path | no | default `.akai/freezes.jsonl` |
+| `created_at` | timestamp | no | when the store was created |
+
+**Discovery** works like `git`: from the working directory, walk upward and stop at the first directory that
+contains a valid `.akai/store.json`. In a monorepo the nearest store wins; `--root` overrides the start, and
+explicit `--notes`/`--docs`/`--traces` override everything. An unknown or malformed descriptor is an error,
+not a silent "no store".
+
+`akai status` answers the question directly, from any subdirectory:
+
+```text
+akai status (akai/1) — verdict: OK
+  store   /work/shop-api/.akai/store.json  · format 1 · shop-api
+  notes   4
+  traces  12
+  freezes 1
+```
+
+### 1.2 What is committed
+
+| Path | Committed? | Why |
+|---|---|---|
+| `.akai/store.json` | **yes** | it is the marker; a clone must be recognisable |
+| `.akai/.gitignore` | **yes** | ignores `proposed/` for everyone |
+| `notes/` | **yes** | reviewed in a pull request |
+| `.akai/traces/` | **yes** | without it a clone has `BROKEN-CITE` for every note |
+| `.akai/freezes.jsonl` | **yes** | `code:<sha>` citations resolve against it |
+| `.akai/proposed/` | **no** | working state, not history |
+| `.akai/applied/` | optional | commit it if you want an audit trail of accepted batches |
+
+Committing traces means committing the conversation. The ingest path must refuse secrets and redact before
+write; that rule belongs with `close`, not with the format, but it is a hard precondition for this table.
 
 `notes/` is the only directory that requires frontmatter. Every other `*.md` in a project (`PLAN/`, `docs/`,
 `paper/`) is a **document**: hashed, cited, never governed (10 §0).
@@ -149,6 +208,13 @@ code:<commit>#<path>        doc:<path>@sha256:<12 hex>
 trace:<trace_id>            ext:<url>@sha256:<12 hex>   (group 4, deferred)
 ```
 
+A `doc:` citation must carry the hash, and a citation that does not match its own shape is `BAD-FORMAT`,
+not `BROKEN-CITE`: a citation the tool cannot parse cannot be checked.
+
+Pin the **smallest document that says the thing**. A note that cites the whole decision log re-reads itself
+on every append, and `DOC-CHANGED` becomes the noise this design exists to avoid — the same argument as
+D-23, at document scale.
+
 In a note's `sources`, only the four **evidence** kinds are legal. `note:` is forbidden there: a note cites
 evidence, never another note. A chain of notes that cite notes has no bottom, and "verifiable" would become a
 rumour. (A client may still quote `note:` in a citation list; 09 §5.)
@@ -225,12 +291,13 @@ envelope.
 | `evidence[]` in the envelope | raises same-day questions from "block" to "here is the raw trace". A contract change, not a format change; still open |
 | `tags` on notes | could be added as an optional field without a bump; not needed yet |
 | `note:` in `sources` | forbidden on purpose (§5) |
-| a store descriptor file | the tool is given directories on the command line; a manifest would break `lint --docs paper` |
+| a global registry of stores | one store per repository, discovered upward. A cross-project index is a later question |
 | embedding / index fields | the index is derived and rebuildable (D-22); it is not a source of truth |
 
 ## 10. How this file is enforced
 
 1. `akai check` reports `BAD-FORMAT` (block) for any note that breaks §3, §4 or §5, with the field named.
+   `akai status` reports `STORE_MISSING` or `STORE_INVALID` when the marker is absent or wrong.
 2. `tools/akai/tests/` holds one valid example of every artifact, linted clean, plus a test that the signal
    table here and in 10 agree with the code.
 3. A change to a shape starts in this file. The code follows, never the other way round.

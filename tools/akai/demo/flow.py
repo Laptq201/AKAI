@@ -46,13 +46,11 @@ def run(*cmd: str, cwd: Path = PROJ) -> str:
 
 
 def lint_text() -> str:
-    return run("python3", str(AKAI), "lint", "--root", ".",
-               "--notes", "notes", "--docs", "docs", "--traces", ".akai/traces", "--text")
+    return run("python3", str(AKAI), "lint", "--root", ".", "--text")
 
 
 def lint_json() -> dict:
-    out = run("python3", str(AKAI), "lint", "--root", ".",
-              "--notes", "notes", "--docs", "docs", "--traces", ".akai/traces")
+    out = run("python3", str(AKAI), "lint", "--root", ".")
     return json.loads(out)
 
 
@@ -283,8 +281,14 @@ def setup() -> None:
     run("git", "config", "user.name", "demo")
     run("git", "add", "-A")
     run("git", "commit", "-qm", "init")
+    (PROJ / ".akai").mkdir(exist_ok=True)
+    (PROJ / ".akai/store.json").write_text(json.dumps({
+        "format": 1, "project": PROJ.name, "notes": "notes", "docs": ["docs"],
+        "traces": ".akai/traces", "freezes": ".akai/freezes.jsonl",
+        "created_at": "2026-12-01T09:00:00Z"}, indent=2) + "\n")
     print(f"  repo {PROJ.name}: 2 file, HEAD {run('git', 'rev-parse', '--short', 'HEAD')}")
-    print("  .akai/notes rỗng — chưa có note nào, đó là trạng thái hợp lệ")
+    print("  .akai/store.json đánh dấu repo này dùng AKAI (D-24)")
+    print("  notes/ rỗng — chưa có note nào, đó là trạng thái hợp lệ")
 
 
 def main() -> None:

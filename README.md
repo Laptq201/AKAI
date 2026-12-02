@@ -1,7 +1,8 @@
 # AKAI
 
-**Status: planning, with a P0 tool.** `tools/akai/akai.py` implements the `lint` half of contract `akai/1`
-(deterministic, stdlib only, no model). `close`, `ask` and `resolve` are specified, not implemented.
+**Status: planning, with a P0 tool.** `tools/akai/akai.py` implements `lint` and `status` for contract
+`akai/1` (deterministic, stdlib only, no model). `close`, `ask` and `resolve` are specified, not implemented.
+This repository carries its own store at `.akai/store.json`.
 
 AKAI is the successor to [akame](../akame): where akame is an agent for one team's DevOps work, AKAI is a
 general **project knowledge runtime**. It keeps the knowledge about a software project accurate over time:
@@ -41,7 +42,8 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 
 | Path | What it is |
 |---|---|
-| `tools/akai/akai.py` | The tool: `lint` + `version`, stdlib only, one JSON object per call |
+| `tools/akai/akai.py` | The tool: `lint`, `status`, `version`; stdlib only, one JSON object per call |
+| `.akai/store.json` | This repository's marker: format 1, `notes/`, docs in `PLAN/` |
 | `tools/akai/demo/flow.py` | The walkthrough in `PLAN/12`: runs the full loop and prints it |
 | `tools/akai/tests/` | Contract tests and one valid example of every artifact |
 | `notes/` | Governed notes — the only files that need frontmatter |
