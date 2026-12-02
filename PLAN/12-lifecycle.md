@@ -1,9 +1,9 @@
-# 12 Lifecycle: one project, fifteen steps
+# 12 Lifecycle: one project, sixteen steps
 
 **Status: walkthrough, 2026-12-02.** Everything below was produced by
 [`tools/akai/demo/flow.py`](../tools/akai/demo/flow.py) running against the real
-[`akai lint`](../tools/akai/akai.py). Verdicts and signals are the tool's; `close`, `ask` and `resolve` are
-stand-ins until P1 (see §4).
+[`akai lint`](../tools/akai/akai.py). Verdicts, signals and `ask` are the tool's; `close` and `resolve` are
+sketches in the demo (see §4), and the real commands are exercised by `TestWritePath`.
 
 The point of the file is to answer one question the other documents leave abstract: **when the system is
 working, what happens, in what order, and who does it?**
@@ -322,7 +322,8 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 | `quarantine`, and the redaction in step 14 | real, in `akai.py` |
 | every verdict and signal in §2 | real, computed by `akai.py` |
 | `ask` in steps 4, 6, 8, 12, 13 | **real** — the command itself, tiers 0 and 2 ([14](14-ask.md)) |
-| `close`, `resolve` | ~60 lines in the demo; the contract output is what P3 must produce |
+| `close`, `resolve` in the demo | sketches: they also attach doc/code sources, which the real `close --phase plan` leaves to `close --phase do` (AOI) |
+| real `close --phase plan`, `resolve --batch/--approve/--keep/--key`, `freeze`, `ask --context/--check` | **real**, covered by `TestWritePath` ([14](14-ask.md) §5, §7) |
 | `freeze`, `close --phase do`, batch `resolve` | **not implemented, not in the demo** (D-23). The demo closes at day end, the fallback rhythm |
 
 Running the walkthrough required four signals that were already specified in `10-invariants.md`:

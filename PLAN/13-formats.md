@@ -313,7 +313,7 @@ fallback to `HEAD`.
 
 ## 7. Proposal batch
 
-`close --phase do` never edits `notes/`. It writes one directory under `.akai/proposed/`:
+`close` never edits `notes/`. It writes one directory under `.akai/proposed/`, one per phase run:
 
 ```text
 .akai/proposed/2026-12-10_deploy/
@@ -327,9 +327,11 @@ fallback to `HEAD`.
 ```json
 {
   "format": 1,
-  "feature": "deploy",
-  "sha": "a1b2c3d",
+  "phase": "plan",
+  "feature": "plan",
+  "sha": null,
   "created_at": "2026-12-10T17:41:00Z",
+  "by": "tqlap",
   "notes": [
     { "id": "note_retry_policy", "file": "note_retry_policy.md.proposed",
       "action": "add_source", "sources_added": ["code:a1b2c3d#src/config.py"] },
@@ -341,8 +343,10 @@ fallback to `HEAD`.
 | Field | Rule |
 |---|---|
 | `format` | `1` |
-| `feature`, `sha` | must match a freeze record |
-| `notes[].action` | `add_source` · `supersede` · `new` · `split` |
+| `phase` | `plan` · `do` (amendment, 2026-12-02: a plan batch has no freeze) |
+| `feature`, `sha` | `do`: must match a freeze record. `plan`: `"plan"` and `null` |
+| `by` | who ran `close`; informational |
+| `notes[].action` | `add_source` · `supersede` · `new`. `split` is reserved: `resolve` refuses it until it is implemented |
 | `notes[].file` | a path inside the batch directory |
 
 Each `.md.proposed` file is a **complete, valid note** (same frontmatter rules as §3). `resolve --batch`

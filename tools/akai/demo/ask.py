@@ -181,14 +181,35 @@ def main() -> None:
     check("tier 0", env["ask"]["tier"] == 0)
     check("câu trả lời có chữ 'vì'", "vì" in (env["answer"] or ""))
 
-    rule("TIER 1 · 'tại sao' trên note fact: từ chối, không đoán")
-    print("  note_11 chỉ nói retry là gì, không nói vì sao. Câu trả lời không có trong note.")
+    rule("TIER 1 · 'tại sao' trên note fact: không đoán, nhưng có seam cho model")
+    print("  note_11 chỉ nói retry là gì, không nói vì sao. Gọi trần thì từ chối:")
     code, env = show("tại sao retry 3 lần?")
     check("tier 1", env["ask"]["tier"] == 1)
     check("verdict block, exit 2", code == 2 and env["verdict"] == "block")
     check("caveat COMPOSE-NOT-IMPLEMENTED",
           any(c.startswith("COMPOSE-NOT-IMPLEMENTED") for c in env["caveats"]))
     check("không có answer", env["answer"] is None)
+
+    sub("--context: gói bằng chứng, có ngân sách, không gọi model")
+    code, ctx, _ = ask("tại sao retry 3 lần?", "--context")
+    print(f"  tier {ctx['ask']['tier']} · budget {ctx['context']['budget_tokens']} token · "
+          f"citations {ctx['context']['citations']}")
+    check("context chỉ chứa note và nguồn của note",
+          ctx["context"]["citations"][0] == "note:note_11-retry")
+
+    sub("--check: code kiểm câu trả lời của model")
+    good = PROJ / "answer-ok.json"
+    good.write_text(json.dumps({"answer": "CI retry 3 lần, backoff 2s, 4s, 8s.",
+                                "citations": ["note:note_11-retry"]}))
+    code, env, _ = ask("tại sao retry 3 lần?", "--check", str(good))
+    print(f"  answer: {env['answer']}")
+    check("nhận, có caveat COMPOSED", code == 0 and env["caveats"][0].startswith("COMPOSED"))
+
+    bad = PROJ / "answer-bad.json"
+    bad.write_text(json.dumps({"answer": "CI retry 5 lần.", "citations": ["note:note_11-retry"]}))
+    code, env, _ = ask("tại sao retry 3 lần?", "--check", str(bad))
+    print(f"  caveat: {env['caveats'][0]}")
+    check("chặn số bịa", code == 2 and "not in the evidence: 5" in env["caveats"][0])
 
     rule("TIER 1 · câu hỏi cần cân nhắc")
     print("  'nên chọn cái nào' không phải câu tra cứu, kể cả khi note có đủ dữ kiện để trả lời.")
@@ -228,7 +249,7 @@ def main() -> None:
     served = len(payload) // 4
     chat = 40 * 60                     # 40 lượt chat, ~60 token một lượt (giả định ở PLAN/14 §7)
     print(f"  tier 0  context {served:>5} token   model 0 lần   sinh 0 token")
-    print(f"  tier 1  context {served:>5} token   model 1 lần   (P2)")
+    print(f"  tier 1  context {ctx['context']['budget_tokens']:>5} token   model 1 lần, ngoài tool")
     print(f"  tier 2  context {0:>5} token   model 0 lần")
     print(f"  thay thế: đưa 40 lượt chat vào context = {chat} token, mỗi câu hỏi")
     print(f"  tỉ lệ: {chat / max(served, 1):.0f}× ít token hơn, và không có bước sinh nào để bịa")
@@ -240,7 +261,8 @@ def main() -> None:
         for f in FAILED:
             print(f"    - {f}")
         raise SystemExit(1)
-    print("  tất cả PASS — tier 0 và tier 2 chạy không cần model, và cho cùng byte ở mọi lần chạy.")
+    print("  tất cả PASS — tier 0/2 không cần model và cho cùng byte; tier 1 chỉ nhận câu trả lời")
+    print("  mà code kiểm được: không citation mới, không con số mới.")
 
 
 if __name__ == "__main__":

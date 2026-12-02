@@ -54,16 +54,22 @@ not change the verdict.
 | `ATTESTED` | info | `authority: human-attested` — the note rests on a later recollection | none; it is a caveat, always shown | n/a |
 | `UNCLASSIFIED` | info | two documents are byte-identical | none | no |
 
-### 2.1 Signals raised only by `ask`
+### 2.1 Signals raised by the read and write paths
 
-Not `check` rules: they are the three reasons a question gets no answer ([14](14-ask.md) §2). They follow the
-same severity rule, and a `block` here is a refusal, not a tool failure (exit 2, not 3).
+Not `check` rules: they describe a question that gets no answer ([14](14-ask.md) §2), a composed answer that
+failed validation, or a batch that cannot be applied. They follow the same severity rule, and a `block` here
+is a refusal, not a tool failure (exit 2, not 3).
 
 | Signal | Sev | Fires when | Who fixes | Auto? |
 |---|---|---|---|---|
 | `ROUTE-UNCONFIRMED` | block | no key matches the question, or two keys match equally | human approves an alias, or renames a key | propose only |
 | `NO-EVIDENCE` | block | the routed key has no `active` note, or the note has no body | `close` distils one from the traces | propose only |
-| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer, and P1 has no composer | nobody; P2 implements tier 1 | n/a |
+| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer, and no `--context`/`--check` pair was given | nobody; the caller runs the tier-1 seam | n/a |
+| `COMPOSE-INVALID` | block | a model's answer cites outside the note, invents a number, or is empty/oversized | the caller retries with the same context | no |
+| `COMPOSED` | info | the answer came from a model over a note; the citations are still the note's | none; it is a caveat, always shown | n/a |
+| `BATCH-INVALID` | block | `resolve --batch` refused: a proposed note is malformed, escapes the batch, or would half-apply | human fixes the batch | no |
+| `RECOMMEND` | info | `resolve --key` picked a winner by authority, date, sources, verification | none; the human still runs `--keep` | yes |
+| `DECIDED` | info | `resolve --keep` applied a human decision | none; it is the record of the decision | n/a |
 
 ## 3. State machine
 

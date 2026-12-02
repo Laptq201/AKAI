@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A day-by-day walkthrough of AKAI's loop, run against the real `akai lint`.
 
-Three things are real: every file on disk, every verdict/signal, and `ask` (tiers 0 and 2,
-PLAN/14) — all from `AKAI/tools/akai/akai.py`. One thing is still a stand-in: `close`, which
-is P3. It is a few dozen lines here and prints what the contract says it must print.
+Real: every file on disk, every verdict/signal, and `ask` — all from `AKAI/tools/akai/akai.py`.
+Sketches: `close` and `resolve` below. They narrate one day in one process, and they also attach
+doc/code sources, which the real `close --phase plan` deliberately leaves to `close --phase do`
+(AOI). The real commands are exercised by `demo/ask.py` and `TestWritePath`.
 """
 from __future__ import annotations
 

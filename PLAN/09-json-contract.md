@@ -24,7 +24,7 @@ Every command prints exactly one JSON object to stdout:
 {
   "contract": "akai/1",
   "command": "lint",
-  "tool": { "name": "akai", "version": "0.1.0", "contract": "akai/1" },
+  "tool": { "name": "akai", "version": "0.2.0", "contract": "akai/1" },
   "generated_at": "2026-12-01T09:12:00Z",
   "scope": [
     { "path": "AKAI/PLAN", "kind": "notes", "files": 9 },
@@ -47,16 +47,17 @@ Field rules:
 | Field | Type | Rule |
 |---|---|---|
 | `contract` | string | constant `akai/1`; a client that does not know it must stop |
-| `command` | string | `lint` · `ask` · `close` · `resolve` · `status` · `quarantine` · `version` |
+| `command` | string | `lint` · `ask` · `close` · `resolve` · `freeze` · `status` · `quarantine` · `version` |
 | `verdict` | enum | `ok` · `warn` · `block` · `error` |
 | `scope` | array | what was read; always explicit, never "the whole disk" |
 | `summary` | object | counts; `signals` = findings total |
-| `findings` | array | `lint` payload; empty for `ask` |
+| `findings` | array | `lint` payload; empty for `ask`, `close`, `resolve`, `freeze` |
 | `answer` | string or null | `ask` payload; null on `lint` and on `block` |
 | `citations` | array of refs | every claim in `answer` must be covered by one |
 | `caveats` | array of strings | issues **that affect this answer**: `"<SIGNAL>: <why>"`. On a refusal the first one is the reason |
 | `withheld` | array | notes not served, with the reason |
 | `ask` | object or null | `ask` payload: `{tier, key, routed_by, question}`. Null elsewhere |
+| `context` | object or null | `ask --context` payload: the bounded tier-1 input. Null elsewhere |
 | `store` | object or null | `status` payload: root, file, format, project, counts. Null elsewhere |
 | `error` | object or null | `{ "code", "message", "fix" }` |
 | `next_actions` | array | `{ "command", "why" }`, highest value first |
@@ -127,7 +128,12 @@ Fixed names. Adding one is a contract change.
 | `UNCLASSIFIED` | info | a file in a docs root, hashed as evidence, not a note |
 | `ROUTE-UNCONFIRMED` | block | `ask` could not map the question to one key: no match, or a tie |
 | `NO-EVIDENCE` | block | `ask` routed to a key with no `active` note (or an empty body) |
-| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer; P1 refuses |
+| `COMPOSE-NOT-IMPLEMENTED` | block | the note is servable but the question needs a composed answer, and no `--context`/`--check` pair was given |
+| `COMPOSE-INVALID` | block | a model's tier-1 answer cites outside the note, or invents a number |
+| `COMPOSED` | info | the answer was written by a model over a note; citations are still the note's |
+| `BATCH-INVALID` | block | `resolve --batch` refused a batch: a proposed note is malformed or unsafe |
+| `RECOMMEND` | info | `resolve --key` picked a winner by the fixed order; nothing changed |
+| `DECIDED` | info | `resolve --keep` applied a human decision; the `why` is in the caveat |
 
 The last three are raised only by `ask`, never by `lint`: they are reasons a question gets no answer
 ([14](14-ask.md) §2, §6). They are values, not fields, so they follow the additive rule below.

@@ -446,6 +446,170 @@ class TestAsk(unittest.TestCase):
                 self.assertIn(c.split(":", 1)[0], akai.SEVERITY, f"{q}: {c}")
 
 
+class TestWritePath(unittest.TestCase):
+    """PLAN/14 §5, §7: close proposes, resolve applies, freeze pins, the tier-1 seam validates."""
+
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.root = Path(self._d.name)
+        build_ask_store(self.root)
+        (self.root / ".akai").mkdir(exist_ok=True)
+        (self.root / ".akai/store.json").write_text(json.dumps({
+            "format": 1, "project": "t", "notes": "notes", "docs": ["docs"],
+            "traces": ".akai/traces"}) + "\n")
+        (self.root / ".akai/traces").mkdir()
+        (self.root / ".akai/traces/2026-12-02.jsonl").write_text("\n".join([
+            json.dumps({"v": 1, "id": "trc_aaaabbbb", "ts": "2026-12-02T09:00:00Z",
+                        "actor": "t", "role": "human", "subject": "cache.mode",
+                        "text": "Chốt: cache dùng Redis, bỏ in-memory.", "text_state": "live"}),
+            json.dumps({"v": 1, "id": "trc_ccccdddd", "ts": "2026-12-02T09:01:00Z",
+                        "actor": "t", "role": "human", "text": "ok", "text_state": "live"}),
+        ]) + "\n")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=self.root, check=True)
+
+    def tearDown(self):
+        self._d.cleanup()
+
+    def run_at(self, *args: str) -> tuple[int, dict]:
+        return run(*args, "--root", str(self.root))
+
+    def batch(self) -> Path:
+        dirs = sorted((self.root / ".akai/proposed").glob("*_plan"))
+        self.assertTrue(dirs, "close wrote no batch")
+        return dirs[-1]
+
+    def test_close_writes_a_batch_and_no_note(self):
+        before = {p.name for p in (self.root / "notes").glob("*.md")}
+        code, env = self.run_at("close", "--phase", "plan")
+        self.assertEqual((code, env["verdict"]), (0, "ok"))
+        b = self.batch()
+        batch = json.loads((b / "batch.json").read_text())
+        self.assertEqual(batch["format"], 1)
+        self.assertEqual(batch["phase"], "plan")
+        self.assertIsNone(batch["sha"])
+        self.assertEqual([n["key"] for n in batch["notes"]], ["cache.mode"])
+        self.assertEqual(before, {p.name for p in (self.root / "notes").glob("*.md")})
+
+    def test_close_is_idempotent(self):
+        self.run_at("close", "--phase", "plan")
+        code, env = self.run_at("close", "--phase", "plan")
+        self.assertEqual(code, 0)
+        self.assertEqual(env["summary"]["signals"], 0)
+        self.assertNotIn("akai resolve", json.dumps(env["next_actions"]))
+
+    def test_resolve_batch_applies_and_ask_serves(self):
+        self.run_at("close", "--phase", "plan")
+        b = self.batch()
+        code, _ = self.run_at("resolve", "--batch", str(b), "--activate")
+        self.assertEqual(code, 0)
+        self.assertFalse(b.exists(), "an applied batch moves to .akai/applied")
+        code, env = self.run_at("ask", "cache mode dùng gì?")
+        self.assertEqual((code, env["ask"]["tier"]), (0, 0))
+        self.assertIn("Redis", env["answer"])
+
+    def test_a_chat_only_note_is_not_activated_by_approve(self):
+        self.run_at("close", "--phase", "plan")
+        (self.root / ".akai/traces/2026-12-02.jsonl").write_text(json.dumps(
+            {"v": 1, "id": "trc_eeeeffff", "ts": "2026-12-02T10:00:00Z", "actor": "a",
+             "role": "ai", "subject": "search.engine", "text": "Nên dùng FTS5 vì nó sẵn có.",
+             "text_state": "live"}) + "\n")
+        self.run_at("close", "--phase", "plan")
+        b = self.batch()
+        self.run_at("resolve", "--batch", str(b), "--activate")
+        text = (self.root / "notes/note_2026-12-02_search-engine.md").read_text()
+        self.assertIn("state: unverified", text, "authority: chat may not be active")
+
+    def test_batch_is_all_or_nothing(self):
+        self.run_at("close", "--phase", "plan")
+        b = self.batch()
+        victim = next(b.glob("*.md.proposed"))
+        victim.write_text(victim.read_text().replace("key: cache.mode", "key: "))
+        code, env = self.run_at("resolve", "--batch", str(b))
+        self.assertEqual((code, env["verdict"]), (2, "block"))
+        self.assertIn("BATCH-INVALID", env["caveats"][0])
+        self.assertFalse((self.root / "notes/note_2026-12-02_cache-mode.md").exists())
+
+    def test_keep_needs_a_why(self):
+        code, env = self.run_at("resolve", "--keep", "note_12-cache-60")
+        self.assertEqual((code, env["error"]["code"]), (3, "USAGE"))
+        code, _ = self.run_at("resolve", "--keep", "note_12-cache-60", "--why", "60s wins")
+        self.assertEqual(code, 0)
+        loser = (self.root / "notes/note_13-cache-300.md").read_text()
+        self.assertIn("state: superseded", loser)
+        self.assertIn("superseded_by: note_12-cache-60", loser)
+
+    def test_key_recommends_and_changes_nothing(self):
+        p = self.root / "notes/note_13-cache-300.md"
+        p.write_text(p.read_text().replace("valid_from: 2026-12-02", "valid_from: 2026-12-01"))
+        code, env = self.run_at("resolve", "--key", "cache.ttl")
+        self.assertEqual(code, 0)
+        self.assertIn("RECOMMEND: note_12-cache-60", env["caveats"][0])
+        self.assertIn("state: active", (self.root / "notes/note_13-cache-300.md").read_text())
+
+    def test_freeze_is_idempotent(self):
+        self.assertEqual(self.run_at("freeze", "--feature", "deploy")[0], 0)
+        self.assertEqual(self.run_at("freeze", "--feature", "deploy")[0], 0)
+        lines = (self.root / ".akai/freezes.jsonl").read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(json.loads(lines[0])["v"], 1)
+
+    def test_add_source_merges_into_the_existing_note(self):
+        b = self.root / ".akai/proposed/2026-12-02_plan"
+        b.mkdir(parents=True)
+        note = (self.root / "notes/note_11-retry.md")
+        (b / "batch.json").write_text(json.dumps({
+            "format": 1, "phase": "plan", "feature": "plan", "sha": None,
+            "notes": [{"id": "note_11-retry", "file": "note_11-retry.md.proposed",
+                       "action": "add_source",
+                       "sources_added": ["doc:docs/retry.md@sha256:" + "0" * 12]}]}) + "\n")
+        (b / "note_11-retry.md.proposed").write_text(note.read_text())
+        code, _ = self.run_at("resolve", "--batch", str(b))
+        self.assertEqual(code, 0)
+        self.assertIn("0" * 12, note.read_text())
+
+    def test_approve_refuses_authority_chat(self):
+        p = self.root / "notes/note_16-search.md"
+        p.write_text(p.read_text().replace("state: unverified", "state: unverified"))
+        code, env = self.run_at("resolve", "--approve", "note_16-search")
+        self.assertEqual((code, env["verdict"]), (2, "block"))
+        self.assertIn("BAD-STATE", env["caveats"][0])
+
+    def test_close_do_needs_aoi(self):
+        code, env = self.run_at("close", "--phase", "do")
+        self.assertEqual((code, env["error"]["code"]), (3, "NOT_IMPLEMENTED"))
+
+    def test_tier1_context_then_check(self):
+        code, env = self.run_at("ask", "tại sao retry 3 lần?", "--context")
+        self.assertEqual((code, env["ask"]["tier"]), (0, 1))
+        self.assertIn("note:note_11-retry", env["context"]["citations"])
+        self.assertIn("retry", env["context"]["text"].lower())
+        ans = self.root / "answer.json"
+        ans.write_text(json.dumps({"answer": "CI retry 3 lần.",
+                                   "citations": ["note:note_11-retry"]}))
+        code, env = self.run_at("ask", "tại sao retry 3 lần?", "--check", str(ans))
+        self.assertEqual((code, env["ask"]["tier"]), (0, 1))
+        self.assertIn("COMPOSED", env["caveats"][0])
+
+    def test_tier1_rejects_an_invented_number(self):
+        ans = self.root / "answer.json"
+        ans.write_text(json.dumps({"answer": "CI retry 5 lần.", "citations": ["note:note_11-retry"]}))
+        code, env = self.run_at("ask", "tại sao retry 3 lần?", "--check", str(ans))
+        self.assertEqual((code, env["verdict"]), (2, "block"))
+        self.assertIn("number(s) not in the evidence: 5", env["caveats"][0])
+
+    def test_tier1_rejects_a_widened_citation(self):
+        ans = self.root / "answer.json"
+        ans.write_text(json.dumps({"answer": "CI retry 3 lần.",
+                                   "citations": ["note:note_11-retry",
+                                                 "doc:docs/other.md@sha256:aaaaaaaaaaaa"]}))
+        code, env = self.run_at("ask", "tại sao retry 3 lần?", "--check", str(ans))
+        self.assertEqual((code, env["verdict"]), (2, "block"))
+        self.assertIn("not in the note", env["caveats"][0])
+
+
 class TestArtifacts(unittest.TestCase):
     def test_traces_match_format_1(self):
         for f in (FIXTURES / ".akai/traces").glob("*.jsonl"):

@@ -78,22 +78,32 @@ TIER 0 · 'tại sao' trên note quyết định
   PASS  câu trả lời có chữ 'vì'
 
 ══════════════════════════════════════════════════════════════════════════════
-TIER 1 · 'tại sao' trên note fact: từ chối, không đoán
+TIER 1 · 'tại sao' trên note fact: không đoán, nhưng có seam cho model
 ──────────────────────────────────────────────────────────────────────────────
-  note_11 chỉ nói retry là gì, không nói vì sao. Câu trả lời không có trong note.
+  note_11 chỉ nói retry là gì, không nói vì sao. Gọi trần thì từ chối:
   $ akai ask "tại sao retry 3 lần?"
     akai ask (akai/1) — verdict: BLOCK   tier 1: compose (one model call)
       question  tại sao retry 3 lần?
       route     retry.policy   (rule)
       answer    (withheld)
-      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; P1 refuses rather than paraphrases
-      next      akai ask --compose (P2)
-                this needs one generated answer over the note, not a lookup
+      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; no composed answer was given
+      next      akai ask "<question>" --context
+                hand the bounded context to a model, then validate with --check
     exit=2
   PASS  tier 1
   PASS  verdict block, exit 2
   PASS  caveat COMPOSE-NOT-IMPLEMENTED
   PASS  không có answer
+
+▸ --context: gói bằng chứng, có ngân sách, không gọi model
+  tier 1 · budget 23 token · citations ['note:note_11-retry', 'doc:docs/retry.md@sha256:6a37179c5227']
+  PASS  context chỉ chứa note và nguồn của note
+
+▸ --check: code kiểm câu trả lời của model
+  answer: CI retry 3 lần, backoff 2s, 4s, 8s.
+  PASS  nhận, có caveat COMPOSED
+  caveat: COMPOSE-INVALID: number(s) not in the evidence: 5
+  PASS  chặn số bịa
 
 ══════════════════════════════════════════════════════════════════════════════
 TIER 1 · câu hỏi cần cân nhắc
@@ -104,9 +114,9 @@ TIER 1 · câu hỏi cần cân nhắc
       question  nên dùng retry 3 hay 5 lần?
       route     retry.policy   (rule)
       answer    (withheld)
-      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; P1 refuses rather than paraphrases
-      next      akai ask --compose (P2)
-                this needs one generated answer over the note, not a lookup
+      caveat    COMPOSE-NOT-IMPLEMENTED: the note answers a different question than the one asked; no composed answer was given
+      next      akai ask "<question>" --context
+                hand the bounded context to a model, then validate with --check
     exit=2
   PASS  tier 1, block
 
@@ -191,7 +201,7 @@ TIER 2 · note có finding block
 SỔ TOKEN · cái gì thực sự vào context
 ──────────────────────────────────────────────────────────────────────────────
   tier 0  context    51 token   model 0 lần   sinh 0 token
-  tier 1  context    51 token   model 1 lần   (P2)
+  tier 1  context    23 token   model 1 lần, ngoài tool
   tier 2  context     0 token   model 0 lần
   thay thế: đưa 40 lượt chat vào context = 2400 token, mỗi câu hỏi
   tỉ lệ: 47× ít token hơn, và không có bước sinh nào để bịa
@@ -199,5 +209,6 @@ SỔ TOKEN · cái gì thực sự vào context
 ══════════════════════════════════════════════════════════════════════════════
 KẾT
 ──────────────────────────────────────────────────────────────────────────────
-  workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-ask-y5paszek/shop-api
-  tất cả PASS — tier 0 và tier 2 chạy không cần model, và cho cùng byte ở mọi lần chạy.
+  workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-ask-wsdj9nhi/shop-api
+  tất cả PASS — tier 0/2 không cần model và cho cùng byte; tier 1 chỉ nhận câu trả lời
+  mà code kiểm được: không citation mới, không con số mới.

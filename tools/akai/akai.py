@@ -15,13 +15,14 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 CONTRACT = "akai/1"
 
 SEVERITY = {
@@ -49,6 +50,11 @@ SEVERITY = {
     "ROUTE-UNCONFIRMED": "block",
     "NO-EVIDENCE": "block",
     "COMPOSE-NOT-IMPLEMENTED": "block",
+    "COMPOSED": "info",
+    "BATCH-INVALID": "block",
+    "COMPOSE-INVALID": "block",
+    "RECOMMEND": "info",
+    "DECIDED": "info",
 }
 STATES = {"active", "superseded", "archived", "deleted", "unverified"}
 TYPES = {"decision", "fact", "preference", "reference", "proposal", "question"}
@@ -137,6 +143,7 @@ def envelope(command: str, **kw) -> dict:
         "withheld": [],
         "store": None,
         "ask": None,
+        "context": None,
         "error": None,
         "next_actions": [],
     }
@@ -768,6 +775,63 @@ def first_paragraph(body: str) -> str:
     return "\n".join(out).strip()
 
 
+
+def build_context(root: Path, note: dict, traces: dict) -> dict:
+    """Tier 1's whole input, bounded and explicit. The model gets this and nothing else."""
+    docs, used = [], 0
+    for s in note.get("sources") or []:
+        if not s.startswith("doc:"):
+            continue
+        path, _, _ = s[4:].partition("@sha256:")
+        f = root / path
+        if not f.is_file():
+            continue
+        text = f.read_text(errors="replace")
+        room = max(0, 12000 - used)
+        docs.append({"path": path, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()[:12],
+                     "excerpt": text[:min(2000, room)]})
+        used += len(docs[-1]["excerpt"])
+    trace_text = []
+    for s in note.get("sources") or []:
+        if s.startswith("trace:"):
+            t = traces.get(s[6:])
+            if t and t.get("text_state") == "live" and used < 12000:
+                trace_text.append({"id": s[6:], "text": (t.get("text") or "")[:800]})
+                used += len(trace_text[-1]["text"])
+    body = note.get("body") or ""
+    lead = first_paragraph(body)
+    text = "\n".join([body or lead] + [d["excerpt"] for d in docs] + [t["text"] for t in trace_text])
+    return {
+        "note": note["_id"], "key": note.get("key"), "lead": lead, "body": body,
+        "citations": [f"note:{note['_id']}"] + list(note.get("sources") or []),
+        "docs": docs, "traces": trace_text,
+        "budget_tokens": len(text) // 4, "text": text[:12000],
+        "instructions": ("Answer only from `text`. Cite only ids from `citations`. "
+                         "No new number may appear in the answer. Return {\"answer\", \"citations\"}."),
+    }
+
+
+def check_composed(got, note: dict, ctx: dict) -> tuple[bool, str]:
+    """Code validates, so the model cannot widen the evidence or invent a number."""
+    if not isinstance(got, dict) or not isinstance(got.get("answer"), str) or not got["answer"].strip():
+        return False, "answer must be a non-empty string"
+    if len(got["answer"]) > 6000:
+        return False, "answer is longer than the note it came from"
+    cites = got.get("citations")
+    if not isinstance(cites, list) or not cites:
+        return False, "citations must be a non-empty list"
+    extra = [c for c in cites if c not in ctx["citations"]]
+    if extra:
+        return False, f"citation(s) not in the note: {', '.join(map(str, extra))}"
+    if f"note:{note['_id']}" not in cites:
+        return False, "the note itself must be cited"
+    allowed = set(re.findall(r"\d+(?:[.,]\d+)*", ctx["text"]))
+    invented = [x for x in re.findall(r"\d+(?:[.,]\d+)*", got["answer"]) if x not in allowed]
+    if invented:
+        return False, f"number(s) not in the evidence: {', '.join(invented)}"
+    return True, ""
+
+
 def cmd_ask(args) -> int:
     root = Path(args.root).resolve()
     store: dict = {}
@@ -815,6 +879,7 @@ def cmd_ask(args) -> int:
 
     # The gate. Default is refusal: a tier is earned, never assumed.
     verdict, tier, answer = "block", 2, None
+    served: dict | None = None
     citations: list[str] = []
     caveats: list[str] = []
     withheld: list[dict] = []
@@ -839,6 +904,7 @@ def cmd_ask(args) -> int:
                             "why": "one key, one active note; the tool proposes, a human confirms"})
         else:
             n = active[0]
+            served = n
             nf = [f for f in findings if f["path"] == n["_rel"]]
             blocks = [f for f in nf if f["severity"] == "block"]
             body = first_paragraph(n.get("body") or "")
@@ -854,12 +920,12 @@ def cmd_ask(args) -> int:
                 reason = [w for w in WHY_WORDS if w in q]
                 if judgement or (reason and n.get("type") != "decision"):
                     # Tier 1. The note is good; the question needs a sentence that is not in
-                    # the note. P1 refuses instead of composing, so the refusal is honest.
+                    # the note. Refusing is honest; --context/--check is the seam.
                     tier = 1
                     caveats.append("COMPOSE-NOT-IMPLEMENTED: the note answers a different question "
-                                   "than the one asked; P1 refuses rather than paraphrases")
-                    actions.append({"command": "akai ask --compose (P2)",
-                                    "why": "this needs one generated answer over the note, not a lookup"})
+                                   "than the one asked; no composed answer was given")
+                    actions.append({"command": "akai ask \"<question>\" --context",
+                                    "why": "hand the bounded context to a model, then validate with --check"})
                 else:
                     answer = body
                     citations = [f"note:{n['_id']}"] + list(n.get("sources") or [])
@@ -867,6 +933,63 @@ def cmd_ask(args) -> int:
                     infos = [f for f in nf if f["severity"] == "info"]
                     caveats = [f"{f['signal']}: {f['why']}" for f in warns + infos]
                     verdict, tier = ("warn" if warns else "ok"), 0
+
+    if args.context or args.check:
+        if args.context and args.check:
+            print(json.dumps(fail("ask", "USAGE", "--context and --check are exclusive", "pick one"),
+                             ensure_ascii=False))
+            return 3
+        if tier != 1 or served is None:
+            print(json.dumps(fail("ask", "USAGE",
+                                  f"tier {tier} has no context to build: it is served or refused without a model",
+                                  "ask a question that needs composition"), ensure_ascii=False))
+            return 3
+        ctx = build_context(root, served, traces)
+        if args.context:
+            env = envelope(
+                "ask", verdict="ok", ask={"tier": 1, "key": key, "routed_by": how,
+                                          "question": args.question},
+                context=ctx,
+                next_actions=[{"command": "akai ask --check <file>",
+                               "why": "hand `context` to a model, then let code validate its answer"}],
+            )
+            print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+                  else f"akai ask --context ({CONTRACT}) — tier 1, {ctx['budget_tokens']} token budget")
+            return 0
+        try:
+            got = json.loads(Path(args.check).read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            print(json.dumps(fail("ask", "USAGE", f"cannot read {args.check}: {e}",
+                                  "pass a JSON file with {answer, citations}"), ensure_ascii=False))
+            return 3
+        ok, why = check_composed(got, served, ctx)
+        if not ok:
+            env = envelope("ask", verdict="block", ask={"tier": 1, "key": key, "routed_by": how,
+                                                        "question": args.question},
+                           caveats=[f"COMPOSE-INVALID: {why}"],
+                           withheld=[{"id": served["_id"], "why": "COMPOSE-INVALID"}],
+                           summary={"notes": len(notes), "docs": 0, "servable": 0, "warn": 0,
+                                    "block": 1, "info": 0, "signals": 0})
+            print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+                  else f"akai ask --check ({CONTRACT}) — BLOCK\n  caveat    COMPOSE-INVALID: {why}")
+            return 2
+        nf = [f for f in findings if f["path"] == served["_rel"]]
+        caveats = [f"COMPOSED: {len(got['answer'])} chars from {served['_id']}"]
+        caveats += [f"{f['signal']}: {f['why']}" for f in nf if f["severity"] in ("warn", "info")]
+        verdict = "warn" if any(f["severity"] == "warn" for f in nf) else "ok"
+        env = envelope(
+            "ask", verdict=verdict, ask={"tier": 1, "key": key, "routed_by": how,
+                                         "question": args.question},
+            answer=got["answer"], citations=list(got["citations"]), caveats=caveats,
+            summary={"notes": len(notes), "docs": 0, "servable": 1,
+                     "warn": sum(1 for c in caveats if SEVERITY.get(c.split(":", 1)[0]) == "warn"),
+                     "block": 0,
+                     "info": sum(1 for c in caveats if SEVERITY.get(c.split(":", 1)[0]) == "info"),
+                     "signals": 0},
+        )
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+              else f"akai ask --check ({CONTRACT}) — {verdict.upper()} tier 1\n  answer    {got['answer']}")
+        return EXIT[verdict]
 
     def count(sev: str) -> int:
         return sum(1 for c in caveats if SEVERITY.get(c.split(":", 1)[0]) == sev)
@@ -885,6 +1008,435 @@ def cmd_ask(args) -> int:
     else:
         print(json.dumps(env, ensure_ascii=False, indent=2))
     return EXIT[verdict]
+
+
+
+# ----------------------------------------------------------------- write path
+# PLAN/14 §7. close proposes, resolve applies, freeze pins a commit. The model is not here:
+# classification is a word list, and nothing this section writes is a note in `notes/` until
+# a human runs `resolve`.
+DECISION_WORDS = ("chot", "quyet dinh", "se dung", "bo ", "chuyen sang", "thay bang",
+                  "khong dung", "decided", "we will", "instead of")
+PREF_WORDS = ("thich", "uu tien", "prefer", "muon dung", "rather")
+NOISE_WORDS = ("cam on", "thanks", "ok", "oke", "uh", "vang", "hihi", "lol")
+
+
+def today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def slug(text: str) -> str:
+    s = normalise(text).replace(" ", "-")
+    return re.sub(r"[^a-z0-9-]", "", s)[:40].strip("-") or "note"
+
+
+def git_name(root: Path) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(root), "config", "user.name"],
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def classify_trace(t: dict) -> str:
+    """decision · preference · fact · explanation · noise. A word list, 0 tokens (D-23)."""
+    text = normalise(t.get("text", ""))
+    if t.get("role") == "ai":
+        return "explanation"
+    if any(w in text for w in NOISE_WORDS) and len(text.split()) < 8:
+        return "noise"
+    if any(w in text for w in DECISION_WORDS):
+        return "decision"
+    if any(w in text for w in PREF_WORDS):
+        return "preference"
+    return "fact" if len(text.split()) >= 4 else "noise"
+
+
+def render_note(meta: dict, body: str) -> str:
+    order = ("format", "id", "key", "type", "state", "valid_from", "created_at", "valid_to",
+             "supersedes", "superseded_by", "authority", "sources", "confidence",
+             "last_verified", "verified_by")
+    out = ["---"]
+    for k in order:
+        v = meta.get(k)
+        if k == "sources":
+            out.append("sources:")
+            out += [f"  - {x}" for x in (v or [])]
+        elif isinstance(v, list):
+            out.append(f"{k}: [{', '.join(v)}]" if v else f"{k}: []")
+        elif v is None:
+            out.append(f"{k}: null")
+        else:
+            out.append(f"{k}: {v}")
+    out.append("---")
+    return "\n".join(out) + "\n" + body.rstrip() + "\n"
+
+
+def open_store(cmd: str, root_arg: str, need_notes: bool = True):
+    """(root, store, notes_dir) or None after printing the failure."""
+    root = Path(root_arg).resolve()
+    try:
+        found = find_store(root)
+    except StoreError as e:
+        print(json.dumps(fail(cmd, "STORE_INVALID", str(e), "fix .akai/store.json"), ensure_ascii=False))
+        return None
+    if not found:
+        print(json.dumps(fail(cmd, "STORE_MISSING", f"no .akai/store.json from {root} upward",
+                              "create one (PLAN/13-formats.md §1.1)"), ensure_ascii=False))
+        return None
+    root, store, _ = found
+    notes = (root / store.get("notes", "notes")).resolve()
+    if need_notes and not notes.is_dir():
+        print(json.dumps(fail(cmd, "NOT_FOUND", f"{store.get('notes', 'notes')} is not a directory",
+                              "fix the store's notes path"), ensure_ascii=False))
+        return None
+    return root, store, notes
+
+
+def all_notes(notes_dir: Path) -> list[dict]:
+    out = []
+    for f in sorted(notes_dir.rglob("*.md")):
+        n = parse_note(f)
+        n["_path"], n["_id"] = f, f.stem
+        out.append(n)
+    return out
+
+
+def cmd_freeze(args) -> int:
+    got = open_store("freeze", args.root)
+    if not got:
+        return 3
+    root, store, _ = got
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.feature or ""):
+        print(json.dumps(fail("freeze", "USAGE", "--feature must be lower-case a-z0-9-",
+                              "akai freeze --feature deploy-v2"), ensure_ascii=False))
+        return 3
+    sha = git_head(root)
+    if not sha:
+        print(json.dumps(fail("freeze", "NOT_FOUND", f"{root} is not a git repository with a commit",
+                              "freeze a commit, not a working tree"), ensure_ascii=False))
+        return 3
+    path = root / store.get("freezes", ".akai/freezes.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for line in path.read_text().splitlines() if path.is_file() else []:
+        try:
+            o = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if o.get("feature") == args.feature and o.get("sha") == sha:
+            env = envelope("freeze", verdict="ok",
+                           scope=[{"path": str(path.relative_to(root)), "kind": "freezes", "files": 1}],
+                           summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                                    "info": 0, "signals": 0})
+            print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+                  else f"akai freeze ({CONTRACT}) — already frozen: {args.feature} @ {sha}")
+            return 0
+    rec = {"v": 1, "feature": args.feature, "sha": sha, "at": now(),
+           "by": args.by or git_name(root)}
+    with path.open("a") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    env = envelope("freeze", verdict="ok",
+                   scope=[{"path": str(path.relative_to(root)), "kind": "freezes", "files": 1}],
+                   summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                            "info": 0, "signals": 0})
+    print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+          else f"akai freeze ({CONTRACT}) — frozen: {args.feature} @ {sha} by {rec['by']}")
+    return 0
+
+
+def cmd_close(args) -> int:
+    if args.phase != "plan":
+        print(json.dumps(fail("close", "NOT_IMPLEMENTED",
+                              "close --phase do needs AOI (code:<sha>#path) and is P4",
+                              "use --phase plan; freeze records the commit meanwhile"),
+                         ensure_ascii=False))
+        return 3
+    got = open_store("close", args.root)
+    if not got:
+        return 3
+    root, store, notes_dir = got
+    notes = all_notes(notes_dir)
+    active = {n.get("key"): n for n in notes if n.get("state") == "active" and n.get("key")}
+    cited = {s.split(":", 1)[1] for n in notes for s in (n.get("sources") or [])
+             if s.startswith("trace:")}
+    # A trace already sitting in a pending batch is not proposed again: close is idempotent
+    # until a human resolves the batch.
+    for bj in (root / ".akai/proposed").glob("*/batch.json"):
+        try:
+            for e in json.loads(bj.read_text()).get("notes", []):
+                if e.get("trace"):
+                    cited.add(e["trace"])
+        except (OSError, json.JSONDecodeError):
+            continue
+    traces, tf = load_traces([store.get("traces", ".akai/traces")], root)
+
+    date = today()
+    batch_dir = root / ".akai/proposed" / f"{date}_plan"
+    entries, written = [], {}
+    for t in sorted(traces.values(), key=lambda x: (x.get("ts", ""), x["id"])):
+        if t.get("text_state") != "live" or t["id"] in cited:
+            continue
+        kind = classify_trace(t)
+        if kind == "noise":
+            continue
+        key = t.get("subject") or "inbox"
+        old = active.get(key)
+        nid = f"note_{date}_{slug(key)}"
+        if nid in written or (notes_dir / f"{nid}.md").exists():
+            nid = f"{nid}-{t['id'][4:8]}"
+        body = t.get("text", "").strip()
+        meta = {"format": 1, "id": nid, "key": key, "type": kind, "state": "unverified",
+                "valid_from": date, "created_at": now(), "valid_to": None,
+                "supersedes": [old["_id"]] if old else [],
+                "superseded_by": None, "authority": "human" if t.get("role") == "human" else "chat",
+                "sources": [f"trace:{t['id']}"], "confidence": 0.5,
+                "last_verified": None, "verified_by": None}
+        written[nid] = render_note(meta, body)
+        entries.append({"id": nid, "file": f"{nid}.md.proposed",
+                        "action": "supersede" if old else "new", "key": key,
+                        "trace": t["id"], "why": f"{kind} from {t.get('role')} at {t.get('ts')}"})
+
+    if entries:
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        for e in entries:
+            (batch_dir / e["file"]).write_text(written[e["id"]])
+        (batch_dir / "batch.json").write_text(json.dumps(
+            {"format": 1, "phase": "plan", "feature": "plan", "sha": None,
+             "created_at": now(), "by": git_name(root), "notes": entries},
+            ensure_ascii=False, indent=2) + "\n")
+
+    env = envelope(
+        "close", verdict="ok",
+        scope=[{"path": ".akai/proposed", "kind": "proposed", "files": len(entries) + (1 if entries else 0)}],
+        summary={"notes": len(notes), "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                 "info": 0, "signals": len(tf)},
+        next_actions=([{"command": f"akai resolve --batch .akai/proposed/{date}_plan",
+                        "why": f"{len(entries)} proposal(s); review the diff, then apply"}]
+                      if entries else []),
+    )
+    if args.text:
+        print(f"akai close --phase plan ({CONTRACT}) — {len(entries)} proposal(s), 0 note written")
+        for e in entries:
+            print(f"  {e['action']:<9} {e['id']}  key={e['key']}  from {e['trace']}")
+        if entries:
+            print(f"  batch     {batch_dir.relative_to(root)}")
+            print(f"  next      akai resolve --batch {batch_dir.relative_to(root)}")
+    else:
+        print(json.dumps(env, ensure_ascii=False, indent=2))
+    return 0
+
+
+def apply_batch(root: Path, notes_dir: Path, batch_dir: Path, approve: bool) -> tuple[bool, str]:
+    """All or nothing: validate every proposed note before writing any of them."""
+    try:
+        batch = json.loads((batch_dir / "batch.json").read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        return False, f"batch.json: {e}"
+    if batch.get("format") != 1 or not isinstance(batch.get("notes"), list):
+        return False, "batch.json is not format 1"
+    staged = []
+    for e in batch["notes"]:
+        if e.get("action") not in ("new", "supersede", "add_source"):
+            return False, f"{e.get('id')}: action {e.get('action')!r} is not implemented"
+        f = batch_dir / str(e.get("file", ""))
+        if not f.is_file() or f.parent != batch_dir:
+            return False, f"{e.get('id')}: file escapes the batch"
+        n = parse_note(f)
+        if not n.get("_frontmatter") or not n.get("key") or not n.get("id"):
+            return False, f"{e.get('id')}: not a valid note"
+        if n["id"] != f.name.removesuffix(".md.proposed"):
+            return False, f"{e.get('id')}: id does not match the file name"
+        if not n.get("sources"):
+            return False, f"{e.get('id')}: no source"
+        staged.append((e, n, f))
+    for e, n, f in staged:
+        target = notes_dir / f"{n['id']}.md"
+        if e.get("action") == "supersede":
+            for old_id in n.get("supersedes") or []:
+                old = notes_dir / f"{old_id}.md"
+                if not old.is_file():
+                    return False, f"{e.get('id')}: supersedes {old_id}, which does not exist"
+        if e.get("action") == "new" and target.exists():
+            return False, f"{e.get('id')}: {target.name} already exists"
+        if e.get("action") == "add_source" and not target.exists():
+            return False, f"{e.get('id')}: add_source needs {target.name} to exist"
+    for e, n, f in staged:
+        if e.get("action") == "add_source":
+            target = notes_dir / f"{n['id']}.md"
+            old = parse_note(target)
+            old["sources"] = sorted({*(old.get("sources") or []),
+                                     *(e.get("sources_added") or [])})
+            target.write_text(render_note(old, old.get("body") or ""))
+            continue
+        meta = {k: n.get(k) for k in ("format", "id", "key", "type", "state", "valid_from",
+                                      "created_at", "valid_to", "supersedes", "superseded_by",
+                                      "authority", "sources", "confidence", "last_verified",
+                                      "verified_by")}
+        # A claim whose only source is a conversation may not be active (BAD-STATE, 10 §3):
+        # the batch is applied, but that one note waits for a real source.
+        meta["state"] = ("active" if approve and meta.get("authority") != "chat"
+                         else "unverified")
+        (notes_dir / f"{n['id']}.md").write_text(render_note(meta, n.get("body") or ""))
+        for old_id in ((n.get("supersedes") or [])
+                       if e.get("action") == "supersede" and approve else []):
+            old_p = notes_dir / f"{old_id}.md"
+            om = parse_note(old_p)
+            om["state"], om["valid_to"], om["superseded_by"] = "superseded", today(), n["id"]
+            (old_p).write_text(render_note(om, om.get("body") or ""))
+    dest = root / ".akai/applied" / batch_dir.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.move(str(batch_dir), str(dest))
+    return True, f"{len(staged)} note(s) applied"
+
+
+AUTH_RANK = {"code": 4, "human": 3, "human-attested": 2, "chat": 1}
+
+
+def recommend(notes: list[dict]) -> tuple[dict | None, list[dict]]:
+    """A fixed lexicographic order, so two runs recommend the same note (PLAN/14 §7.2)."""
+    def rank(n: dict) -> tuple:
+        sources = {str(x).split("@")[0] for x in (n.get("sources") or [])}
+        return (AUTH_RANK.get(n.get("authority"), 0), n.get("valid_from") or "",
+                len(sources), n.get("last_verified") or "")
+
+    ranked = sorted(notes, key=rank, reverse=True)
+    if len(ranked) > 1 and rank(ranked[0]) == rank(ranked[1]):
+        return None, ranked
+    return ranked[0], ranked
+
+
+def cmd_resolve(args) -> int:
+    got = open_store("resolve", args.root)
+    if not got:
+        return 3
+    root, store, notes_dir = got
+    if args.batch:
+        b = (root / args.batch).resolve()
+        if not b.is_dir():
+            print(json.dumps(fail("resolve", "NOT_FOUND", f"{args.batch} is not a directory",
+                                  "pass the batch directory close wrote"), ensure_ascii=False))
+            return 3
+        ok, msg = apply_batch(root, notes_dir, b, args.activate)
+        if not ok:
+            print(json.dumps(envelope("resolve", verdict="block",
+                                      caveats=[f"BATCH-INVALID: {msg}"], withheld=[],
+                                      summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0,
+                                               "block": 1, "info": 0, "signals": 1}),
+                             ensure_ascii=False))
+            return 2
+        env = envelope("resolve", verdict="ok", caveats=[],
+                       summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                                "info": 0, "signals": 0})
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text else f"akai resolve — {msg}")
+        return 0
+
+    if args.approve:
+        p = notes_dir / f"{args.approve}.md"
+        if not p.is_file():
+            print(json.dumps(fail("resolve", "NOT_FOUND", f"{p.name} does not exist",
+                                  "check the note id"), ensure_ascii=False))
+            return 3
+        n = parse_note(p)
+        if n.get("authority") == "chat":
+            print(json.dumps(envelope("resolve", verdict="block",
+                                      caveats=["BAD-STATE: a note whose only authority is chat cannot be active"],
+                                      summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0,
+                                               "block": 1, "info": 0, "signals": 1}),
+                             ensure_ascii=False))
+            return 2
+        if not n.get("key") or not n.get("sources"):
+            print(json.dumps(envelope("resolve", verdict="block",
+                                      caveats=["UNVERIFIED: a note needs a key and a source before it is active"],
+                                      summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0,
+                                               "block": 1, "info": 0, "signals": 1}),
+                             ensure_ascii=False))
+            return 2
+        traces, _ = load_traces([store.get("traces", ".akai/traces")], root)
+        fs, _ = lint_notes(root, notes_dir, traces)
+        mine = [f for f in fs if f["path"] == str(p.relative_to(root))
+                and f["severity"] == "block"]
+        if mine:
+            print(json.dumps(envelope(
+                "resolve", verdict="block",
+                caveats=[f"{f['signal']}: {f['why']}" for f in mine],
+                withheld=[{"id": args.approve, "why": f["signal"]} for f in mine],
+                summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": len(mine),
+                         "info": 0, "signals": len(mine)}), ensure_ascii=False))
+            return 2
+        n["state"], n["valid_from"] = "active", n.get("valid_from") or today()
+        n["last_verified"], n["verified_by"] = today(), "manual"
+        p.write_text(render_note(n, n.get("body") or ""))
+        print(json.dumps(envelope("resolve", verdict="ok"), ensure_ascii=False, indent=2)
+              if not args.text else f"akai resolve — {args.approve} is active")
+        return 0
+
+    if args.keep:
+        if not (args.why or "").strip():
+            print(json.dumps(fail("resolve", "USAGE", "--keep needs --why",
+                                  "a decision without a reason is not a decision"), ensure_ascii=False))
+            return 3
+        notes = all_notes(notes_dir)
+        win = next((n for n in notes if n["_id"] == args.keep), None)
+        if not win or win.get("state") != "active":
+            print(json.dumps(fail("resolve", "NOT_FOUND", f"{args.keep} is not an active note",
+                                  "keep one of the conflicting active notes"), ensure_ascii=False))
+            return 3
+        key = win.get("key")
+        losers = [n for n in notes if n.get("key") == key and n.get("state") == "active"
+                  and n["_id"] != args.keep]
+        for n in losers:
+            n["state"], n["valid_to"], n["superseded_by"] = "superseded", today(), args.keep
+            n["_path"].write_text(render_note(n, n.get("body") or ""))
+        win["supersedes"] = sorted(set((win.get("supersedes") or []) + [n["_id"] for n in losers]))
+        win["last_verified"], win["verified_by"] = today(), "manual"
+        win["_path"].write_text(render_note(win, win.get("body") or ""))
+        env = envelope("resolve", verdict="ok",
+                       caveats=[f"DECIDED: {args.keep} wins {key}; why: {args.why}"],
+                       summary={"notes": len(notes), "docs": 0, "servable": 1, "warn": 0,
+                                "block": 0, "info": 1, "signals": 0})
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+              else f"akai resolve — {args.keep} wins {key}, {len(losers)} superseded")
+        return 0
+
+    if args.key:
+        notes = [n for n in all_notes(notes_dir)
+                 if n.get("key") == args.key and n.get("state") == "active"]
+        if len(notes) < 2:
+            print(json.dumps(fail("resolve", "NOT_FOUND", f"{args.key} has {len(notes)} active note(s)",
+                                  "a conflict needs at least two"), ensure_ascii=False))
+            return 3
+        pick, ranked = recommend(notes)
+        order = [n["_id"] for n in ranked]
+        if pick is None:
+            env = envelope("resolve", verdict="warn",
+                           caveats=[f"CONFLICT-TIE: {args.key} ties on authority, date, sources and "
+                                    "verification; read both and choose"],
+                           summary={"notes": len(notes), "docs": 0, "servable": 0, "warn": 1,
+                                    "block": 0, "info": 0, "signals": 0})
+            print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+                  else f"akai resolve --key {args.key} — no recommendation, tie\n  order  {order}")
+            return 1
+        env = envelope("resolve", verdict="ok",
+                       caveats=[f"RECOMMEND: {pick['_id']} (authority, date, sources, verification)"],
+                       summary={"notes": len(notes), "docs": 0, "servable": 0, "warn": 0,
+                                "block": 0, "info": 1, "signals": 0},
+                       next_actions=[{"command": f"akai resolve --keep {pick['_id']} --why \"...\"",
+                                      "why": "the tool recommends; a human decides"}])
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+              else f"akai resolve --key {args.key} — recommend {pick['_id']}\n  order  {order}")
+        return 0
+
+    print(json.dumps(fail("resolve", "USAGE", "pick one mode",
+                          "akai resolve --batch <dir> | --approve <id> | --keep <id> --why <text>"),
+                     ensure_ascii=False))
+    return 3
 
 
 # ----------------------------------------------------------------- output
@@ -978,10 +1530,32 @@ def main(argv: list[str]) -> int:
     ap_.add_argument("--notes", action="append", default=[])
     ap_.add_argument("--traces", action="append", default=[])
     ap_.add_argument("--aliases", default="", help="path to aliases.jsonl; default from the store")
+    ap_.add_argument("--context", action="store_true", help="tier 1: emit the bounded context, no model")
+    ap_.add_argument("--check", metavar="FILE", help="tier 1: validate a model's answer against the note")
     ap_.add_argument("--text", action="store_true")
 
-    for name in ("close", "resolve"):
-        sub.add_parser(name, help=f"not implemented in {VERSION}")
+    cp = sub.add_parser("close", help="propose notes from traces; never writes notes/")
+    cp.add_argument("--phase", choices=["plan", "do"], default="plan")
+    cp.add_argument("--root", default=".")
+    cp.add_argument("--text", action="store_true")
+
+    rp = sub.add_parser("resolve", help="the human step: apply a batch, approve, or pick a winner")
+    rp.add_argument("--batch", metavar="DIR", help="apply a close batch, all or nothing")
+    rp.add_argument("--activate", action="store_true",
+                    help="with --batch: apply and set the notes active")
+    rp.add_argument("--approve", metavar="ID", help="unverified -> active, one note")
+    rp.add_argument("--keep", metavar="ID", help="conflict winner; needs --why")
+    rp.add_argument("--key", metavar="KEY", help="recommend a winner for a conflict, change nothing")
+    rp.add_argument("--why", default="", help="the reason, recorded in the output")
+    rp.add_argument("--root", default=".")
+    rp.add_argument("--text", action="store_true")
+
+    fp = sub.add_parser("freeze", help="append {feature, sha} to .akai/freezes.jsonl")
+    fp.add_argument("--feature", required=True)
+    fp.add_argument("--by", default="")
+    fp.add_argument("--root", default=".")
+    fp.add_argument("--text", action="store_true")
+
     sub.add_parser("version")
 
     args = ap.parse_args(argv)
@@ -1027,6 +1601,15 @@ def main(argv: list[str]) -> int:
     if args.cmd == "ask":
         return cmd_ask(args)
 
+    if args.cmd == "close":
+        return cmd_close(args)
+
+    if args.cmd == "resolve":
+        return cmd_resolve(args)
+
+    if args.cmd == "freeze":
+        return cmd_freeze(args)
+
     if args.cmd == "quarantine":
         if args.redact and args.keep:
             print(json.dumps(fail("quarantine", "USAGE", "--redact and --keep are exclusive",
@@ -1037,12 +1620,6 @@ def main(argv: list[str]) -> int:
     if args.cmd == "version":
         print(json.dumps(envelope("version"), ensure_ascii=False))
         return 0
-    if args.cmd in ("ask", "close", "resolve"):
-        print(json.dumps(fail(args.cmd, "NOT_IMPLEMENTED",
-                              f"`{args.cmd}` is in the contract, not in the tool yet",
-                              "P0 ships lint first; the contract is stable for adapters"),
-                         ensure_ascii=False))
-        return 3
 
     root = Path(args.root).resolve()
     notes_dirs, docs_dirs, trace_dirs = list(args.notes), list(args.docs), list(args.traces)
