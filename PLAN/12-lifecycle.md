@@ -13,15 +13,38 @@ working, what happens, in what order, and who does it?**
 | When | Step | Runs | LLM tokens |
 |---|---|---|---|
 | every chat turn | ingest | append one JSONL line | **0** |
-| end of day | `close` | classify turns, propose notes | ~1 pass per day |
+| plan changes | `close --phase plan` | classify turns, propose or supersede notes | ~1 pass |
+| during implementation | **nothing** | code moves; notes are not touched | 0 |
+| feature is final | `akai freeze` | record `{feature, sha}` in the store | 0 |
+| feature is final | `close --phase do` | attach `code:<sha>#path`, propose one batch | ~1 pass |
 | when a note is proposed | `resolve` | **human** flips the state | 0 |
 | every question | `ask` | route → lint → answer | 1 generation |
 | every commit / MR | `lint --strict` | CI gate | 0 |
 | on a contradiction | gate | refuses, waits for a human | 0 |
 | day 30 | `expire` | drop verbatim text of uncited traces | 0 |
 
-The model appears **twice a day**, not once per turn. That is the token argument, and it is a property of
+The model appears **twice per phase**, not once per turn. That is the token argument, and it is a property of
 the schedule, not of a clever prompt.
+
+### 1.1 The rhythm is a phase boundary (D-23)
+
+A day is not a unit of work; a plan and an implementation are. Closing DO while the code still moves would
+mint `code:<sha>#path` against a moving target, and the next commit would mark every citing note
+`CODE-CHANGED` — a warning on work that is going as intended. So:
+
+```text
+PLAN phase     close(plan)   many times, cheap
+DO phase       no close      code flows; plan changes still go through close(plan)
+FREEZE         akai freeze   one record: {feature, sha}
+               close(do)     once; a batch proposal, reviewed as one diff
+```
+
+`close(do)` classifies rather than rewrites: a **decision** keeps `authority: human` (config in the repo does
+not make a decision a code fact), a **fact** becomes `authority: code` with `verified_by: aoi@<sha>`, and a
+**mixed** note is split. Trace evidence is appended, never replaced.
+
+The walkthrough below runs the **fallback** rhythm — one close per day — because `freeze` and a batch
+`close(do)` are not implemented yet. Every verdict in it is still the tool's.
 
 ## 2. The walkthrough
 
@@ -252,6 +275,7 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 | files on disk, hashes, commits, trace store | real |
 | every verdict and signal in §2 | real, computed by `akai.py` |
 | `close`, `ask`, `resolve` | ~60 lines in the demo; the contract output is what P1 must produce |
+| `freeze`, `close --phase do`, batch `resolve` | **not implemented, not in the demo** (D-23). The demo closes at day end, the fallback rhythm |
 
 Running the walkthrough required four signals that were already specified in `10-invariants.md`:
 

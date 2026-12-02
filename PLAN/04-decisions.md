@@ -30,6 +30,7 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-20 | Which evidence sources, and how is each versioned? | 4 groups, 2 tracking regimes (git / AKAI-owned); chat thinned at day close, backfilled from AKAI's first session | 3 | decided |
 | D-21 | How are CROW, Jev-Mem and Zero-Mem used? | Ideas only from CROW (AGPL); MIT code may be vendored from Jev-Mem; Zero-Mem ideas only | 3 | decided |
 | D-22 | What is the format between the layers? | **JSON**, one machine format: JSONL traces, JSON contract, Markdown+YAML only for human-facing notes | 1 | decided |
+| D-23 | When does memory get distilled — a clock, or a phase boundary? | **A phase boundary**: `close(plan)` any time, `close(do)` only at an `akai freeze` record. Code citations are minted only against a frozen commit | 4 | decided |
 
 **Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
 
@@ -339,3 +340,76 @@ Rejected, and why:
 
 Consequence for the contract: `akai/1` is JSON on stdout, one object per call. An adapter that cannot parse
 JSON is not an adapter — it is a guess.
+
+## D-23 Distill at a phase boundary, not on a clock
+
+Decided (user, 2026-12-02). D-20a says staleness is not a clock; the distillation rhythm has to obey the same
+rule, and until now it did not (`close --day` was a clock).
+
+A task has two phases, and each ends at a boundary the people already recognise:
+
+| Phase | What flows in | What `close` may run | Ends when |
+|---|---|---|---|
+| **PLAN** | traces: decisions, constraints, rejected options, open questions | `close --phase plan`, **many times** | the user says the plan is settled |
+| **DO** | commits, and traces: deviations, new constraints, fixes | **nothing** | the user says the feature is final |
+| **FREEZE** | one commit, one feature | `close --phase do`, **once** | — |
+
+### Why DO closes nothing
+
+A `code:<sha>#path` citation is a snapshot. Minting it while the code still moves makes the next commit mark
+every citing note `CODE-CHANGED`; the warning fires on work that is going as intended. A check that cries
+wolf on every commit is a check people turn off, and then the real warning is lost too.
+
+So during DO the notes carry no `code:` citation at all, and `check` is silent about code — not because it
+skips the check, but because no note makes a claim about code yet.
+
+Plan changes during DO are normal and wanted ("the user watches the work and updates the plan"). They go
+through `close --phase plan` again, producing a superseding note that a human approves. The DO phase does not
+freeze the plan; it just does not mint code evidence against it.
+
+### The freeze record
+
+`akai freeze --feature <name>` appends one line to `.akai/freezes.jsonl`:
+
+```json
+{"feature": "deploy", "sha": "a1b2c3d", "at": "2026-12-10T17:40:00Z", "by": "tqlap"}
+```
+
+The store owns this record, not a git tag: AKAI keeps its own state (D-20, two tracking regimes), and a team
+that does not tag consistently would otherwise make `close(do)` impossible. A git tag may be created as a
+courtesy; it is not the source of truth.
+
+`close --phase do --feature deploy` reads that `sha` and nothing else. A `sha` that no longer resolves is an
+error, not a silent fallback to HEAD.
+
+### `close(do)` is a batch, and it classifies rather than rewrites
+
+It touches most notes, so per-note review is not realistic. It writes one proposal batch and one diff:
+
+```text
+.akai/proposed/2026-12-10_deploy/
+  note_deploy_platform.md.proposed    + cite code:a1b2c3d#deploy.yaml
+  note_retry_policy.md.proposed       + cite code:a1b2c3d#src/config.py
+  conflict_01.md                      design vs implementation: jitter
+```
+
+A human approves the batch once (`resolve --batch`). The tool never rewrites a set of notes on its own.
+
+What changes per note depends on the kind of claim:
+
+| Note | Before | After `close(do)` |
+|---|---|---|
+| **decision** — "deploy on CMC because the data stays in VN" | `authority: human` | **unchanged**. Config in the repo does not make a decision a code fact |
+| **fact** — "retry is 3 times, exponential" | `authority: human` | `authority: code`, `verified_by: aoi@<sha>` |
+| **mixed** — "deploy on CMC and the config is in `deploy.yaml`" | one note | **split** into two notes, one `type` each |
+
+Trace evidence is appended to, never replaced. A PLAN trace is never deleted by a DO close.
+
+### Consequence for the day close
+
+`close --day` survives only as a **safety net for traces**: a task that spans three days, or a conversation
+that wanders, still gets distilled. It never mints code citations. The primary rhythm is the phase boundary.
+
+Rejected: closing DO continuously (noise, see above); closing DO on a merge commit (merges batch several
+features into one marker and cannot say which feature is final); closing DO on a git tag alone (depends on a
+convention the store cannot verify).
