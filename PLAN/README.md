@@ -26,6 +26,7 @@ connection explicit before anything is built.
 | [10-invariants.md](10-invariants.md) | The rules `check` enforces. A behaviour change starts here, not in the code |
 | [11-donors.md](11-donors.md) | CROW, Jev-Mem and Zero-Mem: which idea becomes which module, and the licence line |
 | [12-lifecycle.md](12-lifecycle.md) | One project, fifteen steps, run end to end against the real tool |
+| [13-formats.md](13-formats.md) | The on-disk and on-wire shapes, frozen at v1: trace, note, freeze, batch |
 
 Read in that order. To decide what happens next, read 04 and 05 only.
 

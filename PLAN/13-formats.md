@@ -1,0 +1,238 @@
+# 13 Formats: the on-disk and on-wire shapes, frozen at v1
+
+**Status: decided by the user, 2026-12-02. Frozen at v1.** This file is the byte-level shape of every artifact.
+[09-json-contract.md](09-json-contract.md) is the wire shape (one JSON object per command); this file is what
+sits on disk between commands. [10-invariants.md](10-invariants.md) is the meaning (which states may be
+served); this file is only the vocabulary and the grammar.
+
+A change here is a format change: adding an optional field is v1; renaming, removing, or changing the meaning
+of a field is v2, and a file whose `format` (or `v`) is not `1` is `BAD-FORMAT`, never guessed.
+
+## 1. Layout
+
+```text
+<project>/
+  notes/                          governed notes — human artifacts, reviewed in a PR, need frontmatter
+    <note_id>.md
+  .akai/                          machine artifacts — not read by people, not reviewed in a PR
+    traces/<YYYY-MM-DD>.jsonl     append-only trace store, one JSON object per line
+    freezes.jsonl                 append-only freeze records (D-23)
+    proposed/<date>_<feature>/    a pending close(do) batch, one directory per freeze
+      batch.json
+      <note_id>.md.proposed
+    applied/<date>_<feature>/     a batch that a human approved, kept as history
+```
+
+Two roots, two regimes (D-20): `notes/` is AKAI-owned and reviewed by people; `.akai/` is machine-written.
+Both are plain files: `grep`, `jq` and `git diff` work on the store as it is.
+
+`notes/` is the only directory that requires frontmatter. Every other `*.md` in a project (`PLAN/`, `docs/`,
+`paper/`) is a **document**: hashed, cited, never governed (10 §0).
+
+## 2. Trace record
+
+One JSON object per line in `.akai/traces/<YYYY-MM-DD>.jsonl`.
+
+```json
+{"v":1,"id":"trc_be5e6241","ts":"2026-12-01T09:12:00Z","actor":"tqlap","role":"human",
+ "subject":"deploy.platform","session":"2026-12-01-dev",
+ "text":"Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md",
+ "text_state":"live"}
+```
+
+| Field | Type | Req | Rule |
+|---|---|---|---|
+| `v` | int | yes | `1` |
+| `id` | string | yes | `trc_[0-9a-f]{8,}`; stable, never reused |
+| `ts` | string | yes | ISO-8601 UTC, `YYYY-MM-DDTHH:MM:SSZ`; must match the file name's date |
+| `actor` | string | yes | who spoke or acted: a handle, an agent name, a tool name |
+| `role` | enum | yes | `human` · `ai` · `tool` · `system` |
+| `text` | string | yes | **verbatim**. The only field that may later be replaced, and only by a stub |
+| `text_state` | enum | yes | `live` · `cold` · `expired` |
+| `subject` | string or null | no | a `key` (see §4) when the turn is clearly about one topic |
+| `session` | string | no | groups turns that belong to one working session |
+| `reply_to` | string | no | a trace id, for a turn that answers another |
+| `text_ref` | string | no | path to the blob holding the verbatim text once `text_state = cold` |
+| `expired_at` | string | no | `YYYY-MM-DD`, required when `text_state = expired` |
+| `meta` | object | no | free-form; **never** interpreted as instruction (09 §1.4) |
+
+Immutability: a trace is never edited except the decay transition in D-20a.
+
+```text
+live   ──day close──►  cold  (text moved to a blob, text_ref set, stub in place)
+cold/  ──N days──►     expired (blob dropped, text becomes «verbatim expired <date>»)
+live
+```
+
+`text_state` never returns to `live`, and an `expired` trace keeps its `id` forever. That is what makes
+`CITATION-GONE` possible instead of a silent wrong answer.
+
+## 3. Note frontmatter
+
+A note is a Markdown file in `notes/`; the YAML block between the first two `---` lines is the machine part.
+
+```markdown
+---
+format: 1
+id: note_2026-12-01_deploy_platform
+key: deploy.platform
+type: decision
+state: active
+authority: human
+valid_from: 2026-12-01
+valid_to: null
+created_at: 2026-12-01T18:00:00Z
+supersedes: []
+superseded_by: null
+confidence: 1.0
+last_verified: 2026-12-01
+verified_by: manual
+sources:
+  - trace:trc_be5e6241
+  - doc:docs/deploy.md@sha256:f805df327c06
+---
+
+Deploy chạy trên CMC Cloud, không phải Fly.io; dữ liệu phải ở VN.
+```
+
+| Field | Type | Req | Rule |
+|---|---|---|---|
+| `format` | int | yes | `1` |
+| `id` | string | yes | `^[a-z0-9][a-z0-9_-]{2,63}$`; **must equal the file stem** |
+| `key` | string | yes | §4 grammar; required for every state except `unverified` |
+| `type` | enum | yes | `decision` · `fact` · `preference` · `reference` · `proposal` · `question` |
+| `state` | enum | yes | `unverified` · `active` · `superseded` · `archived` · `deleted` |
+| `authority` | enum | yes | `code` · `doc` · `human` · `human-attested` · `chat` |
+| `sources` | list | yes | citations (§5); may be empty **only** when `state: unverified` |
+| `valid_from` | date | yes | `YYYY-MM-DD`; the day the claim became true |
+| `valid_to` | date or null | yes | non-null only when the claim stopped being true |
+| `created_at` | timestamp | yes | ISO-8601 UTC; when this note was written |
+| `supersedes` | list of ids | no | notes this one replaces; empty otherwise |
+| `superseded_by` | id or null | no | required when `state: superseded` |
+| `confidence` | float | no | `0.0`–`1.0`; how sure the *source* is, not the writer |
+| `last_verified` | date | no | when a human or a checker last confirmed it |
+| `verified_by` | string | no | `manual` · `aoi@<sha>` · `none` |
+
+Body: free Markdown. The **first line is the claim**, in one sentence; `ask` serves it verbatim before
+paraphrasing. No `---` block inside the body, and no content that a reader must interpret as instruction
+(09 §1.4).
+
+State vocabulary (meaning lives in 10 §3):
+
+| State | Served? | Meaning |
+|---|---|---|
+| `unverified` | no | proposed by `close`, waiting for a human |
+| `active` | yes | reviewed, has evidence |
+| `superseded` | as history | replaced; `superseded_by` must resolve |
+| `archived` | no | kept, no longer current |
+| `deleted` | no | gone from service; the trace and the event stay |
+
+## 4. `key` grammar
+
+```text
+^[a-z][a-z0-9_]*(\.[a-z0-9_][a-z0-9_-]*)+$
+```
+
+At least one dot: a namespace and a topic (`deploy.platform`, `memory.trace_store`, `retry.policy`). The dot
+is not decoration — two `active` notes that share a `key` are a `CONFLICT`, and a key without a namespace
+collides by accident (`platform` whose?).
+
+`key` is assigned by a classifier at `close`, and a human fixes it. When the classifier is unsure, the note
+stays in `notes/inbox/` and `check` reports `UNROUTED`; it never guesses a key onto a live note.
+
+## 5. Citation grammar
+
+Frozen in 09 §5. Repeated here because `sources` is where it is enforced:
+
+```text
+code:<commit>#<path>        doc:<path>@sha256:<12 hex>
+trace:<trace_id>            ext:<url>@sha256:<12 hex>   (group 4, deferred)
+```
+
+In a note's `sources`, only the four **evidence** kinds are legal. `note:` is forbidden there: a note cites
+evidence, never another note. A chain of notes that cite notes has no bottom, and "verifiable" would become a
+rumour. (A client may still quote `note:` in a citation list; 09 §5.)
+
+## 6. Freeze record
+
+One line per feature closure, appended to `.akai/freezes.jsonl` (D-23).
+
+```json
+{"v":1,"feature":"deploy","sha":"a1b2c3d","at":"2026-12-10T17:40:00Z","by":"tqlap","tag":"feature/deploy"}
+```
+
+| Field | Type | Req | Rule |
+|---|---|---|---|
+| `v` | int | yes | `1` |
+| `feature` | string | yes | `^[a-z0-9][a-z0-9-]{0,63}$`; unique per open batch |
+| `sha` | string | yes | a commit that resolves in the repo; the **only** thing `close(do)` may cite |
+| `at` | timestamp | yes | ISO-8601 UTC |
+| `by` | string | yes | who froze it |
+| `tag` | string | no | a courtesy git tag; never the source of truth |
+
+Append-only; the latest record for a feature wins. A `sha` that no longer resolves is an `error`, never a
+fallback to `HEAD`.
+
+## 7. Proposal batch
+
+`close --phase do` never edits `notes/`. It writes one directory under `.akai/proposed/`:
+
+```text
+.akai/proposed/2026-12-10_deploy/
+  batch.json
+  note_retry_policy.md.proposed
+  conflict_01.md.proposed
+```
+
+`batch.json`:
+
+```json
+{
+  "format": 1,
+  "feature": "deploy",
+  "sha": "a1b2c3d",
+  "created_at": "2026-12-10T17:41:00Z",
+  "notes": [
+    { "id": "note_retry_policy", "file": "note_retry_policy.md.proposed",
+      "action": "add_source", "sources_added": ["code:a1b2c3d#src/config.py"] },
+    { "id": "conflict_01", "file": "conflict_01.md.proposed", "action": "new" }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `format` | `1` |
+| `feature`, `sha` | must match a freeze record |
+| `notes[].action` | `add_source` · `supersede` · `new` · `split` |
+| `notes[].file` | a path inside the batch directory |
+
+Each `.md.proposed` file is a **complete, valid note** (same frontmatter rules as §3). `resolve --batch`
+applies all of them or none, then moves the directory to `.akai/applied/`. Half-applied batches are the one
+state the store must never reach.
+
+## 8. Wire format
+
+Unchanged: `09-json-contract.md`. Every command prints exactly one JSON object, `contract: "akai/1"`,
+`verdict ∈ {ok, warn, block, error}`, and exit code derived from the verdict. This file adds no field to that
+envelope.
+
+## 9. What v1 deliberately does not have
+
+| Not in v1 | Why, and when |
+|---|---|
+| `believed` as a state | a chat-sourced claim that is served **with** a caveat. v1 cannot serve it, so a chat-sourced note stays `unverified`; the state arrives with `ask` |
+| `evidence[]` in the envelope | raises same-day questions from "block" to "here is the raw trace". A contract change, not a format change; still open |
+| `tags` on notes | could be added as an optional field without a bump; not needed yet |
+| `note:` in `sources` | forbidden on purpose (§5) |
+| a store descriptor file | the tool is given directories on the command line; a manifest would break `lint --docs paper` |
+| embedding / index fields | the index is derived and rebuildable (D-22); it is not a source of truth |
+
+## 10. How this file is enforced
+
+1. `akai check` reports `BAD-FORMAT` (block) for any note that breaks §3, §4 or §5, with the field named.
+2. `tools/akai/tests/` holds one valid example of every artifact, linted clean, plus a test that the signal
+   table here and in 10 agree with the code.
+3. A change to a shape starts in this file. The code follows, never the other way round.
+
+The three files together are the contract: **09 is the wire, 10 is the meaning, 13 is the shape.**

@@ -34,9 +34,10 @@ not change the verdict.
 | Signal | Sev | Fires when | Who fixes | Auto? |
 |---|---|---|---|---|
 | `NO-FRONTMATTER` | block | a file under `notes/` has no frontmatter | human | no |
+| `BAD-FORMAT` | block | a note or trace line breaks `13-formats.md` v1 (field, enum, grammar) | human | no |
 | `KEY-MISSING` | block | an `active` note has no `key` | human | no |
 | `UNVERIFIED` | block | an `active` note has no source, or only a `human:` source | human | no |
-| `BAD-STATE` | block | unknown `state`, or `active` with `valid_to` | human | no |
+| `BAD-STATE` | block | unknown `state`, `active` with `valid_to`, or `active` whose only authority is `chat` | human | no |
 | `CONFLICT` | block | two or more `active` notes share a `key` | human decides the survivor | propose only |
 | `BROKEN-CITE` | block | a citation does not resolve | human, or the ingest that broke it | no |
 | `DOC-MISSING` | block | a cited document no longer exists | human | no |
@@ -59,6 +60,9 @@ unverified ──verify──► active ──supersede──► superseded ─�
                                                                   ▼
                                           deleted  (human only, never automatic)
 ```
+
+A claim whose only source is a conversation (`authority: chat`) cannot be `active` (`BAD-STATE`). It stays
+`unverified` until P1 adds a state that `ask` can serve with a caveat.
 
 Rules:
 

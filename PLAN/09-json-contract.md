@@ -104,6 +104,7 @@ Fixed names. Adding one is a contract change.
 | Signal | Severity | Meaning |
 |---|---|---|
 | `NO-FRONTMATTER` | block | a file in a notes root has no state, source or validity |
+| `BAD-FORMAT` | block | a note or trace line does not match `PLAN/13-formats.md` v1 |
 | `KEY-MISSING` | block | an `active` note has no `key`, so conflicts cannot be detected |
 | `UNVERIFIED` | block | `active` with no `sources`, or only a `human:` source |
 | `BAD-STATE` | block | `active` with `valid_to`, or an unknown state |

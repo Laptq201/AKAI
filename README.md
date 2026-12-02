@@ -35,6 +35,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 | [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 16 signals, state machine |
 | [PLAN/11-donors.md](PLAN/11-donors.md) | What AKAI takes from CROW, Jev-Mem and Zero-Mem, and under which licence |
 | [PLAN/12-lifecycle.md](PLAN/12-lifecycle.md) | One project, fifteen steps: the whole loop, with real output |
+| [PLAN/13-formats.md](PLAN/13-formats.md) | The formats, frozen at v1: trace, note, freeze, proposal batch |
 
 ## Code and store
 
@@ -42,6 +43,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 |---|---|
 | `tools/akai/akai.py` | The tool: `lint` + `version`, stdlib only, one JSON object per call |
 | `tools/akai/demo/flow.py` | The walkthrough in `PLAN/12`: runs the full loop and prints it |
+| `tools/akai/tests/` | Contract tests and one valid example of every artifact |
 | `notes/` | Governed notes — the only files that need frontmatter |
 
 ## Notes

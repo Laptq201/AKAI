@@ -109,11 +109,13 @@ The gate refuses. It does not fall back to the trace, and it does not fall back 
 ```text
 resolve note_2026-12-01_deploy_platform: state=active
 resolve note_2026-12-01_retry_policy:    state=active
-resolve note_2026-12-01_ci_pipeline:     state=active
-→ 3 servable
+  note CI (authority=chat) stays unverified: an explanation is not a fact
+→ 2 servable
 ```
 
-One command per note, run by a person. This is the whole difference from `remember()`: a note cannot promote
+One command per note, run by a person. Note what is **not** approved: the CI note came from an AI
+explanation, so its authority is `chat`, and `active` with `authority: chat` is `BAD-STATE` (13 §3). It waits
+until something verifies it, and until then `ask` will not serve it. This is the whole difference from `remember()`: a note cannot promote
 itself.
 
 ### Step 6 — the same question, now answerable
@@ -138,7 +140,7 @@ WARN note_deploy_platform  [DOC-CHANGED]
 WARN note_retry_policy     [CODE-CHANGED]
      verified on 5d96821, HEAD is 56aaf33, and src/config.py changed since
 
-summary: 3 notes · 3 servable · 2 warn · 0 block
+summary: 3 notes · 2 servable · 2 warn · 0 block
 ```
 
 The CI note stays silent even though HEAD moved: it cites no file that changed. Staleness is **overlap**,
@@ -206,7 +208,7 @@ only reason the tool can see that these two notes are about the same thing.
 ```text
 resolve note_2026-12-01_deploy_platform:
         state=superseded, superseded_by=note_2026-12-03_deploy_platform
-→ verdict OK, 3 servable
+→ verdict OK, 2 servable
 
 ask → {"verdict": "ok", "answer": "Chốt lại: vẫn giữ Fly.io, chưa chuyển sang CMC."}
       cite note:note_2026-12-03_deploy_platform
