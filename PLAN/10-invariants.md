@@ -1,0 +1,90 @@
+# 10 Invariants: the rules `check` enforces
+
+**Status: decided by the user, 2026-12-02.** This file is the logic; `tools/akai/akai.py` is only its
+implementation. A behaviour change starts here, never in the code.
+
+## 0. What is a note, and what is not
+
+| Path | Is | Governance |
+|---|---|---|
+| `notes/` | a **governed note** — a claim about the project that may be served as truth | frontmatter **required**; state machine applies |
+| `PLAN/`, `docs/`, `paper/`, any other `*.md` | a **document** — a source, read by people, cited by notes | hashed (`sha256`); **no** frontmatter required; never served directly |
+| `traces/*.jsonl` | an **event** — what was said or observed, verbatim | append-only; never rewritten |
+
+A document is evidence. A note is a claim built from evidence. Only a note can be `active`.
+
+## 1. The six questions, settled
+
+| # | Question | Decision | Consequence in the tool |
+|---|---|---|---|
+| 1 | Is `PLAN/*.md` a note or a document? | **document** | passed as `--docs`, hashed, zero findings |
+| 2 | Where is frontmatter required? | **only in `notes/`** | a file without it in `--docs` is not an error |
+| 3 | Who sets `key`? | **classifier first, `inbox` when unsure** | unknown key or low confidence → `inbox/`, never a guessed note |
+| 4 | A decision that lives only in someone's head? | **an attestation trace is required** | no `sources: [human:name]`; the act of writing it down is the source |
+| 5 | Who marks a note superseded? | **the tool proposes, a human confirms** | `supersede` is proposed with evidence; the state changes only on `resolve` |
+| 6 | Does `check` inspect documents and traces too? | **yes, as warnings** | `UNROUTED`, `DOC-CHANGED`, `CODE-CHANGED` warn; they never block |
+
+The one rule behind all six: **nothing may be served as truth without a verifiable source.**
+
+## 2. Invariants
+
+Severity is fixed. `block` = the note may not be served. `warn` = served with a caveat. `info` = reported, does
+not change the verdict.
+
+| Signal | Sev | Fires when | Who fixes | Auto? |
+|---|---|---|---|---|
+| `NO-FRONTMATTER` | block | a file under `notes/` has no frontmatter | human | no |
+| `KEY-MISSING` | block | an `active` note has no `key` | human | no |
+| `UNVERIFIED` | block | an `active` note has no source, or only a `human:` source | human | no |
+| `BAD-STATE` | block | unknown `state`, or `active` with `valid_to` | human | no |
+| `CONFLICT` | block | two or more `active` notes share a `key` | human decides the survivor | propose only |
+| `BROKEN-CITE` | block | a citation does not resolve | human, or the ingest that broke it | no |
+| `DOC-MISSING` | block | a cited document no longer exists | human | no |
+| `CITATION-GONE` | block | a cited trace expired; its text is gone | human re-verifies | no |
+| `DOC-CHANGED` | warn | the document's `sha256` differs from the cited one | human re-reads, then re-derives | propose only |
+| `CODE-CHANGED` | warn | `HEAD` differs from `verified_by` and a cited file changed | re-derive with AOI | yes, via AOI |
+| `NEW-EVIDENCE` | warn | a newer trace on the same `subject` | review, then supersede or confirm | propose only |
+| `UNROUTED` | warn | a trace or document matched no note (`inbox/`) | human files it | no |
+| `DANGLING` | warn | `superseded_by` / `supersedes` points to nothing | human | no |
+| `UNTRACKED-VENDOR` | warn | a file under `vendor/` has no line in `PROVENANCE.md` | human | no |
+| `ATTESTED` | info | `authority: human-attested` — the note rests on a later recollection | none; it is a caveat, always shown | n/a |
+| `UNCLASSIFIED` | info | two documents are byte-identical | none | no |
+
+## 3. State machine
+
+```
+unverified ──verify──► active ──supersede──► superseded ──retire──► archived
+     ▲                    │                                        │
+     └────── re-derive ───┘                                        │
+                                                                  ▼
+                                          deleted  (human only, never automatic)
+```
+
+Rules:
+
+- `active` requires **all four**: `key`, `sources` (or an attestation trace), `valid_from`, `authority`.
+- A transition is **committed by a human**. The tool may propose one with evidence; it never applies it.
+- `superseded` requires `superseded_by`, and the target must exist (`DANGLING` otherwise).
+- `deleted` is never automatic, and its trace stays.
+
+## 4. What `check` deliberately does not do
+
+- It does not read the body to judge whether a claim is true. It checks that the claim is **supported**.
+- It does not decide which of two conflicting notes is right. It only proves they conflict.
+- It does not call a model. Every signal above is computed from files, hashes and git.
+- It does not rewrite or fix. `propose` produces a diff for a human; `resolve` applies it.
+
+## 5. Migration of the current corpus
+
+Today the corpus is all documents: `PLAN/` has 10 files, `paper/` has 528. That is now a valid state —
+documents, not notes. The governed store starts empty (`notes/` does not exist yet), and grows from `close`.
+
+The first note is `notes/note_01-interchange-format.md`, which cites `PLAN/09-json-contract.md` by hash. It is
+the worked example of every field.
+
+## 6. How a rule changes
+
+1. Change this file, with the reason and the date.
+2. If it adds or renames a signal, change `09-json-contract.md` too (see the additive-signal rule).
+3. Only then change the code.
+4. A test asserts that every signal in the contract appears here, with the same severity.

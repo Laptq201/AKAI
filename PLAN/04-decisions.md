@@ -22,11 +22,14 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-12 | Is the self-improve memory part of the runtime? | No: stays in the harness | none | open |
 | D-13 | How are inferred operations and small models handled? | Separate status; no auto-apply; models later | 5, 10 | open |
 | D-14 | Are the named inspirations real? | Research before relying on them | 4, 5, 8 | open |
-| D-15 | Storage format? | TSV + JSONL in V1; SQLite only when needed | 1 | open |
+| D-15 | Storage format? | TSV + JSONL in V1; SQLite only when needed | 1 | amended by D-22 |
 | D-16 | How is knowledge retired, and how large may it grow? | Retire rules in lint; archive, never delete | 7 | open |
 | D-17 | What happens to the 98 `R` facts? | Re-derive by parser; the rest stay unverified | 4 | open |
 | D-18 | Who may change the schema and the validator? | Validator and schema are guardrails | 1 | open |
 | D-19 | Which WorkItem types? | Feature and Bug only; decide where ops/chore work goes | 1 | partly decided |
+| D-20 | Which evidence sources, and how is each versioned? | 4 groups, 2 tracking regimes (git / AKAI-owned); chat thinned at day close, backfilled from AKAI's first session | 3 | decided |
+| D-21 | How are CROW, Jev-Mem and Zero-Mem used? | Ideas only from CROW (AGPL); MIT code may be vendored from Jev-Mem; Zero-Mem ideas only | 3 | decided |
+| D-22 | What is the format between the layers? | **JSON**, one machine format: JSONL traces, JSON contract, Markdown+YAML only for human-facing notes | 1 | decided |
 
 **Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
 
@@ -143,6 +146,9 @@ Recommendation: look each one up before building on it; the design stands withou
 Recommendation: TSV for nodes, relations, provenance and conflicts; JSONL for decisions and events; a JSON
 checkpoint per source. SQLite only when a query gets hard to express with grep and awk.
 
+**Amended by D-22 (2026-12-02): TSV is dropped.** Every machine-readable thing is JSON or JSONL. A TSV is a
+second parser, a second quoting rule and a second diff story for no gain.
+
 ## D-16 Retirement and growth
 
 The design detects stale knowledge but has no retirement or size policy. Recommendation: a node or fact is
@@ -170,3 +176,166 @@ Recommendation: (a), and revisit after the first lint run.
 If the agent can change the validator, it can change the rules that check it. Recommendation: schema files
 and the validator are guardrails (like `.claude/hooks/` today): the agent proposes changes, a maintainer
 applies them.
+
+## D-20 Evidence sources and how each is versioned
+
+Decided (user, 2026-12-01): the runtime has exactly four source groups.
+
+| Group | Examples | In git? | Out of scope for now? |
+|---|---|---|---|
+| **Code** | source files, Makefile, Terraform, CI config | yes | no |
+| **Doc / file in the project** | files created while working in the codebase: `docs/`, ADRs, runbooks, generated `*.md`, PDFs, scratch notes | usually not | no |
+| **Chat history** | human turns and AKAI turns, every session since AKAI's first | **no** | no |
+| **External world** | Confluence, Jira, vendor pricing, API limits, third-party status — anything behind a network or an API | no | **yes** — deferred |
+
+The consequence, and the reason this is a decision rather than a list: **git can version only one of the four
+groups.** Code has commits, blame, diffs and a hash to compare against. Docs and chat do not, so they need a
+change signal the runtime owns itself. Two tracking regimes, one interface:
+
+| Regime | Sources | Change signal | History kept by |
+|---|---|---|---|
+| **git-versioned** | code | `commit` + changed-file overlap with the note's `refs.files` | git |
+| **AKAI-versioned** | docs, chat | `sha256(content)` for docs; `subject` + timestamp for chat | the append-only event log + content-addressed blobs |
+
+Every citation uses the same shape, so the lint engine never branches on the regime:
+
+```
+code:<commit>#<path>          doc:<path>@sha256:<hash>
+trace:<id>                    ext:<url>@sha256:<hash>      (deferred with group 4)
+```
+
+Rules that follow from "docs and chat are not in git":
+
+- **A doc change is detected by hash, not by `mtime` and not by git.** `sha256` is stable across clone, copy
+  and `touch`; `mtime` is not. A rename is invisible (same content, same hash); a delete is `DOC-MISSING` and
+  blocks answering; an edit is `DOC-CHANGED` and only warns.
+- **Doc versions are kept content-addressed** (`blobs/<sha256>`). Without git there is no other way to diff
+  what changed, to roll back, or to answer "what did this ADR say when the note was written".
+- **Deletion is otherwise silent**, so a manifest sweep is required: compare the directory against the last
+  known `(path, hash)` set and emit `doc_snapshot` / `doc_removed` events. The manifest is derived from the
+  event log, never the source of truth.
+- **Chat is immutable, so it never goes stale.** `trc_01` (2026-11-25, "use CROW as the store") stays true as
+  history forever; the belief drawn from it is what goes stale. The signal is a **newer trace on the same
+  `subject`**, assigned at write time, not the age of the trace.
+- **Authority hint**: `code` > `doc` > `chat` (human `decision` above AI `observation`). A doc may not
+  silently supersede code; the disagreement becomes a conflict (see D-02).
+- **Group 4 stays deferred, not designed out.** When it arrives it enters as `state: believed` with a URL
+  hash, never as `active`, so no migration is needed.
+
+Still open:
+
+- **Backfill boundary for old chat**: which sessions, from which date, and whether pre-cutover chat is marked
+  `chat-legacy` (supporting evidence only, never the sole basis of an `active` note).
+- **Blob retention**: permanent for docs, or zstd-cold after N months (the same question as trace retention).
+- **Whether docs eventually move into git**: if they do, the `doc:` scheme stays and the regime for that path
+  can be upgraded without touching notes.
+
+### D-20a Chat retention: thinned at day close, never discarded at ingestion
+
+Decided (user, 2026-12-01). Fixes the three open points above.
+
+**Backfill starts at AKAI's first session, not today.** Day zero is the first time AKAI talked to the user.
+So the day-close job cannot be "run at midnight from now on": it must be **idempotent and retroactive**,
+keyed by the session's own timestamp:
+
+```
+akai close --day <YYYY-MM-DD>     # logical day = the day of the session, not the day the job runs
+akai close --backfill             # walk every session from day zero, in order
+```
+
+Re-running a day must produce the same result. Otherwise a backfill and a nightly run disagree.
+
+**Retention is two-stage decay, not deletion.** Jev-Mem is explicit that dropping observations at ingestion
+loses information that only matters later ("The current design preserves observations rather than making an
+irreversible learned store-or-discard decision at ingestion time… Selectivity is instead introduced when
+memory structure is constructed and later when memory is retrieved"), and that consolidation preserves raw
+observations rather than replacing them. AKAI keeps that rule and adds the tiering the user asked for:
+
+| Stage | When | What happens | Reversible |
+|---|---|---|---|
+| **1. Day close** | end of each logical day | every turn gets a thin stub: `id, ts, actor, subject, type, hash, decision?`. Verbatim text moves to cold storage. Notes are consolidated: merge / promote / supersede proposals. **Nothing is deleted.** | yes |
+| **2. Expiry** | after N days (default 30) | turns **not referenced by any note, decision, conflict or trace-link** lose their verbatim text. The stub stays. A note that later cites it sees `CITATION-GONE`, visibly, never silently | no (stub remains) |
+
+The stub is what makes this safe: the event log stays append-only, and a pruned turn is a recorded event
+(`trace_tiered`, `trace_expired`), not a rewrite of history.
+
+**What is worth keeping is decided by type, not by model judgement:**
+
+| Turn | Verbatim text | Rationale |
+|---|---|---|
+| human `decision` / `preference` | **kept forever** | tiny, and it is the highest-authority evidence in the system |
+| human question / context | kept while referenced by a note | otherwise only the stub |
+| AKAI `observation` / explanation | kept only while cited | long, low authority, and re-derivable from the note |
+| tool output / logs | hash + first line only | bulk, and the source can be re-read |
+
+**Doc location.** Group 2 means **files reachable by a path on the working machine**, created while working in
+the codebase. Anything behind a network or an API — Confluence, Jira, a vendor's docs — is group 4, deferred;
+it enters later as `ext:<url>@sha256:<hash>` with `state: believed`, never `active`.
+
+Open parameters (not decisions): the expiry window N, and how long cold storage keeps verbatim text before it
+is dropped. Both are tuning, and both are visible in lint as `trace_tiered` / `trace_expired` counts.
+
+
+## D-21 Donor policy: ideas, not dependencies
+
+Decided (user, 2026-12-01). Licences verified in the repositories on 2026-12-01.
+
+| Donor | Licence | What we take | What we must do |
+|---|---|---|---|
+| **CROW** (`llm-wiki-v2`) | **AGPL-3.0-or-later** | **ideas only** — no file, no prompt, no code | attribute in the docs; write our own prompts |
+| **Jev-Mem** (`libingzheren/Jev-Mem`) | **MIT** | code allowed (typed control, consolidation) | keep the copyright notice; record it in `PROVENANCE.md` |
+| **Zero-Mem** | paper only; no repository seen | ideas only | cite the paper |
+| **OKF** (the note format CROW inherits) | Apache-2.0, per CROW's `NOTICE` | the on-disk note format as an idea | attribute |
+| **AOI** | ours | — | — |
+
+The choice is driven by distribution, not by taste: AKAI is personal/internal now and may be open-sourced if
+it holds up. Taking CROW's code would have made AKAI AGPL for good, and closed the option of ever publishing
+it under a permissive licence. Taking its ideas keeps that option open.
+
+Rules:
+
+- **No dependency, no service, no copied prompt.** AKAI does not import `llmwiki2`, does not run it, and its
+  prompts are written for AKAI's own schema (which differs: `state`, `key`, `sources`). The prompts are the part
+  where AGPL would bite hardest and where our schema makes theirs a poor fit anyway.
+- **Clean-room, not paraphrase.** An idea may be read and re-expressed; a sentence-by-sentence rewrite of their
+  prompt, or a function copied with renamed variables, is a derivative work. Write from this plan, not from their
+  file.
+- **One line per borrowed file.** A file of donor code may enter only with its upstream URL, commit, licence, and
+  an entry in `PROVENANCE.md`. `check` will later report `UNTRACKED-VENDOR` for anything else.
+- **AKAI's own licence: MIT for now.** Permissive, compatible with every future choice, and relicensable by a
+  solo author. Revisit only when AKAI is actually published.
+- **Attribute where it is used, not only in a list.** The comment beside a rule says which idea it came from, so
+  the next reader does not have to reconstruct the history.
+
+The map of which idea becomes which module, and what must not be copied, is
+[11-donors.md](11-donors.md).
+
+## D-22 The format between the layers is JSON
+
+Decided (user, 2026-12-02). One machine format end to end, so there is one parser, one schema and one story
+about what changed.
+
+| Layer | On disk | Read by |
+|---|---|---|
+| T1 traces | `*.jsonl` — one JSON object per line | the engine, `jq`, `git diff` |
+| contract | JSON | every adapter |
+| T2 notes | Markdown + YAML frontmatter | **people** in an editor; the engine parses the frontmatter into JSON |
+| index | SQLite, rebuilt from the above | the engine only — never a source of truth |
+
+YAML appears in exactly one place: the **label at the top of a Markdown note**, because a person edits that
+file by hand and the label has to stay readable. The engine converts it to JSON immediately; nothing
+downstream sees YAML.
+
+Rejected, and why:
+
+- **TSV** (the original D-15): a second quoting and escaping rule, a second parser, and no way to nest a
+  citation list. Also unreadable once a field contains a tab.
+- **A custom line format**: one more thing to document and to get wrong. JSON already has a spec, a schema
+  story and a diff story.
+- **Storing notes as JSON**: the note is the artifact a human reviews; JSON would make every review a fight
+  with quoting, and would make `git diff` useless.
+- **A database as the primary store**: it hides the bytes, so a note stops being reviewable in a PR. SQLite is
+  kept, but only as a derived index that can be deleted and rebuilt (`check --rebuild`).
+
+Consequence for the contract: `akai/1` is JSON on stdout, one object per call. An adapter that cannot parse
+JSON is not an adapter — it is a guess.

@@ -1,6 +1,7 @@
 # AKAI
 
-**Status: planning. Nothing is built yet.**
+**Status: planning, with a P0 tool.** `tools/akai/akai.py` implements the `lint` half of contract `akai/1`
+(deterministic, stdlib only, no model). `close`, `ask` and `resolve` are specified, not implemented.
 
 AKAI is the successor to [akame](../akame): where akame is an agent for one team's DevOps work, AKAI is a
 general **project knowledge runtime**. It keeps the knowledge about a software project accurate over time:
@@ -28,6 +29,20 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 | [PLAN/04-decisions.md](PLAN/04-decisions.md) | Open decisions with options |
 | [PLAN/05-roadmap.md](PLAN/05-roadmap.md) | Phases |
 | [PLAN/06-questions.md](PLAN/06-questions.md) | Every open question, for you to answer |
+| [PLAN/07-reference-zero-mem.md](PLAN/07-reference-zero-mem.md) | Reading note on the Zero-Mem paper |
+| [PLAN/08-direction-zero-mem-jev-mem.md](PLAN/08-direction-zero-mem-jev-mem.md) | The direction: Zero-Mem retrieval, Jev-Mem control, a state layer |
+| [PLAN/09-json-contract.md](PLAN/09-json-contract.md) | Contract `akai/1`: envelope, verdict, exit codes, citations, client duties |
+| [PLAN/10-invariants.md](PLAN/10-invariants.md) | The rules `check` enforces: note vs document, 16 signals, state machine |
+| [PLAN/11-donors.md](PLAN/11-donors.md) | What AKAI takes from CROW, Jev-Mem and Zero-Mem, and under which licence |
+| [PLAN/12-lifecycle.md](PLAN/12-lifecycle.md) | One project, fifteen steps: the whole loop, with real output |
+
+## Code and store
+
+| Path | What it is |
+|---|---|
+| `tools/akai/akai.py` | The tool: `lint` + `version`, stdlib only, one JSON object per call |
+| `tools/akai/demo/flow.py` | The walkthrough in `PLAN/12`: runs the full loop and prints it |
+| `notes/` | Governed notes — the only files that need frontmatter |
 
 ## Notes
 
@@ -36,4 +51,5 @@ All planning lives in [PLAN/](PLAN/README.md). Read in this order:
 - The plan was written before AOI was split out, so some phases of `05-roadmap.md` (parsers, document
   ingestion, wiki structure) are expected to move to AOI. See `PLAN/06-questions.md` section 1 for which files
   are outdated.
-- Nothing here is committed to a repository yet.
+- `PLAN/` is a document set, not a note store: it is hashed and cited, and it needs no frontmatter
+  (`PLAN/10-invariants.md` §0). Governed notes live in `notes/`.
