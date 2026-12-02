@@ -22,7 +22,7 @@ WORKDIR = Path(sys.argv[sys.argv.index("--workdir") + 1]) if "--workdir" in sys.
 if WORKDIR is None:
     WORKDIR = Path(tempfile.mkdtemp(prefix="akai-flow-"))
 PROJ = WORKDIR.resolve() / "shop-api"
-NOTES = PROJ / ".akai/notes"
+NOTES = PROJ / "notes"
 TRACES = PROJ / ".akai/traces"
 DOCS = PROJ / "docs"
 
@@ -47,12 +47,12 @@ def run(*cmd: str, cwd: Path = PROJ) -> str:
 
 def lint_text() -> str:
     return run("python3", str(AKAI), "lint", "--root", ".",
-               "--notes", ".akai/notes", "--docs", "docs", "--traces", ".akai/traces", "--text")
+               "--notes", "notes", "--docs", "docs", "--traces", ".akai/traces", "--text")
 
 
 def lint_json() -> dict:
     out = run("python3", str(AKAI), "lint", "--root", ".",
-              "--notes", ".akai/notes", "--docs", "docs", "--traces", ".akai/traces")
+              "--notes", "notes", "--docs", "docs", "--traces", ".akai/traces")
     return json.loads(out)
 
 
@@ -74,7 +74,7 @@ def subject_of(text: str) -> str | None:
 def trace(day: str, hhmm: str, actor: str, role: str, text: str) -> dict:
     TRACES.mkdir(parents=True, exist_ok=True)
     tid = "trc_" + hashlib.sha256(f"{day}{hhmm}{text}".encode()).hexdigest()[:8]
-    obj = {"id": tid, "ts": f"{day}T{hhmm}:00Z", "actor": actor, "role": role,
+    obj = {"v": 1, "id": tid, "ts": f"{day}T{hhmm}:00Z", "actor": actor, "role": role,
            "subject": subject_of(text), "text": text, "text_state": "live"}
     f = TRACES / f"{day}.jsonl"
     with f.open("a") as fh:
@@ -118,11 +118,13 @@ def write_note(nid: str, key: str, body: str, sources: list[str], authority: str
     p = NOTES / f"{nid}.md"
     sup = f"supersedes: [{supersedes}]" if supersedes else "supersedes: []"
     p.write_text(f"""---
+format: 1
 id: {nid}
 key: {key}
 type: decision
 state: {state}
 valid_from: {nid[5:15]}
+created_at: {nid[5:15]}T23:00:00Z
 valid_to: null
 {sup}
 superseded_by: null
@@ -314,7 +316,8 @@ def main() -> None:
     rule("STEP 5 · 18:10 — người duyệt (đây là chỗ duy nhất state đổi)")
     for nid in ("note_2026-12-01_deploy_platform", "note_2026-12-01_retry_policy"):
         resolve(nid, state="active")
-    resolve("note_2026-12-01_ci_pipeline", state="active")
+    print("  note CI (nguồn là lời AI, authority=chat) để nguyên unverified:"
+          " một lời giải thích không đủ để thành fact")
     show_lint()
 
     rule("STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời")
@@ -333,7 +336,7 @@ def main() -> None:
     rule("STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải kèm caveat")
     ask("deploy lên đâu?")
     print("  và CI ở MR: --strict biến warn thành chặn")
-    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", ".akai/notes",
+    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", "notes",
                         "--docs", "docs", "--traces", ".akai/traces", "--strict"],
                        cwd=PROJ, capture_output=True, text=True)
     print(f"    verdict={json.loads(r.stdout)['verdict']}  exit={r.returncode}")
@@ -371,7 +374,7 @@ def main() -> None:
     show_lint()
 
     rule("STEP 15 · CI — lần cuối: block thì merge bị chặn")
-    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", ".akai/notes",
+    r = subprocess.run(["python3", str(AKAI), "lint", "--root", ".", "--notes", "notes",
                         "--docs", "docs", "--traces", ".akai/traces", "--strict"],
                        cwd=PROJ, capture_output=True, text=True)
     env = json.loads(r.stdout)

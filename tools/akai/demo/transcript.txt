@@ -1,10 +1,10 @@
 AKAI — một ngày làm việc, chạy thật trên đĩa
-root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-5hkjc_el/shop-api
+root: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 0 · day zero · 2026-12-01 09:00 — repo có code và doc, store rỗng
 ──────────────────────────────────────────────────────────────────────────────
-  repo shop-api: 2 file, HEAD 1b755ee
+  repo shop-api: 2 file, HEAD 25fd202
   .akai/notes rỗng — chưa có note nào, đó là trạng thái hợp lệ
 
 ══════════════════════════════════════════════════════════════════════════════
@@ -14,7 +14,7 @@ STEP 1 · 09:12 — chat diễn ra. Chỉ ghi trace, không tóm tắt
   + trc_be5e6241  2026-12-01T09:12:00Z  human       subject=deploy.platform  Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ l
   + trc_06dd62f8  2026-12-01T09:14:00Z  ai          subject=ci.pipeline  CI hiện chạy GitHub Actions, cache layer nằm
   + trc_04868eda  2026-12-01T09:20:00Z  human       subject=retry.policy  Nhớ là retry 3 lần exponential, không phải l
-  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-5hkjc_el/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
+  → /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api/.akai/traces/2026-12-01.jsonl  (3 dòng)
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 2 · 18:00 — close: gọt cuối ngày
@@ -32,7 +32,7 @@ STEP 2 · 18:00 — close: gọt cuối ngày
 STEP 3 · 18:01 — lint. Note vừa sinh là 'unverified', chưa được phục vụ
 ──────────────────────────────────────────────────────────────────────────────
 akai lint (akai/1) — verdict: OK
-  scope  notes  .akai/notes  (3 files)
+  scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (3 traces)
 
@@ -50,14 +50,14 @@ STEP 5 · 18:10 — người duyệt (đây là chỗ duy nhất state đổi)
 ──────────────────────────────────────────────────────────────────────────────
   resolve note_2026-12-01_deploy_platform: state=active
   resolve note_2026-12-01_retry_policy: state=active
-  resolve note_2026-12-01_ci_pipeline: state=active
+  note CI (nguồn là lời AI, authority=chat) để nguyên unverified: một lời giải thích không đủ để thành fact
 akai lint (akai/1) — verdict: OK
-  scope  notes  .akai/notes  (3 files)
+  scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (3 traces)
 
 
-summary: 3 notes · 1 docs · 3 servable · 0 warn · 0 block · 0 info
+summary: 3 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời
@@ -71,26 +71,26 @@ STEP 6 · 18:11 — cùng câu hỏi, giờ có câu trả lời
   {"verdict": "ok", "answer": "Nhớ là retry 3 lần exponential, không phải linear.", "caveats": []}
     cite note:note_2026-12-01_retry_policy
     cite trace:trc_04868eda
-    cite code:1b755ee#src/config.py
+    cite code:25fd202#src/config.py
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 7 · 2026-12-02 10:00 — commit mới đụng docs/deploy.md và src/config.py
 ──────────────────────────────────────────────────────────────────────────────
-  HEAD f376fd7
+  HEAD 4929acd
   hai note cite file đã đổi → warn; note CI không cite gì đã đổi → im lặng
 akai lint (akai/1) — verdict: WARN
-  scope  notes  .akai/notes  (3 files)
+  scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (3 traces)
 
-  WARN  .akai/notes/note_2026-12-01_deploy_platform.md  [DOC-CHANGED]  (last commit 2026-12-02)
+  WARN  notes/note_2026-12-01_deploy_platform.md  [DOC-CHANGED]  (last commit 2026-12-02)
         docs/deploy.md changed since the note cited sha256:f805df327c06
         fix: re-read the doc, then update the note and the hash
-  WARN  .akai/notes/note_2026-12-01_retry_policy.md  [CODE-CHANGED]  (last commit 2026-12-02)
-        verified on 1b755ee, HEAD is f376fd7, and src/config.py changed since
+  WARN  notes/note_2026-12-01_retry_policy.md  [CODE-CHANGED]  (last commit 2026-12-02)
+        verified on 25fd202, HEAD is 4929acd, and src/config.py changed since
         fix: re-derive code facts (AOI) and update the citation
 
-summary: 3 notes · 1 docs · 3 servable · 2 warn · 0 block · 0 info
+summary: 3 notes · 1 docs · 2 servable · 2 warn · 0 block · 0 info
 next:    akai lint --strict  — CI gate: the same findings, as a hard failure
 
 ══════════════════════════════════════════════════════════════════════════════
@@ -108,14 +108,14 @@ STEP 8 · 10:05 — hỏi trong lúc warn: trả lời được, nhưng phải k
 STEP 9 · 10:10 — xác minh lại, không phải 'xoá warning'
 ──────────────────────────────────────────────────────────────────────────────
   re-verify note_2026-12-01_deploy_platform: re-read docs/deploy.md, new hash 2801cec5e6a4
-  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at f376fd7
+  re-derive note_2026-12-01_retry_policy: AOI re-read src/config.py at 4929acd
 akai lint (akai/1) — verdict: OK
-  scope  notes  .akai/notes  (3 files)
+  scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (3 traces)
 
 
-summary: 3 notes · 1 docs · 3 servable · 0 warn · 0 block · 0 info
+summary: 3 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
 
 ══════════════════════════════════════════════════════════════════════════════
 STEP 10 · 2026-12-03 08:00 — người khác nói ngược lại
@@ -123,15 +123,15 @@ STEP 10 · 2026-12-03 08:00 — người khác nói ngược lại
   + trc_fe572168  2026-12-03T08:00:00Z  human       subject=deploy.platform  Chốt lại: vẫn giữ Fly.io, chưa chuyển sang C
   chưa có note mới, nhưng trace này nói về deploy.platform sau note cũ:
 akai lint (akai/1) — verdict: WARN
-  scope  notes  .akai/notes  (3 files)
+  scope  notes  notes  (3 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (4 traces)
 
-  WARN  .akai/notes/note_2026-12-01_deploy_platform.md  [NEW-EVIDENCE]  (last commit 2026-12-02)
+  WARN  notes/note_2026-12-01_deploy_platform.md  [NEW-EVIDENCE]  (last commit 2026-12-02)
         trace:trc_fe572168 (2026-12-03T08:00:00Z) speaks to deploy.platform after this note
         fix: review it, then supersede this note or confirm it
 
-summary: 3 notes · 1 docs · 3 servable · 1 warn · 0 block · 0 info
+summary: 3 notes · 1 docs · 2 servable · 1 warn · 0 block · 0 info
 next:    akai lint --strict  — CI gate: the same findings, as a hard failure
 
 ══════════════════════════════════════════════════════════════════════════════
@@ -144,21 +144,21 @@ STEP 11 · 18:00 — close đề xuất note thứ hai cùng key
   người duyệt note mới (chưa supersede note cũ) → hai note active cùng key:
   resolve note_2026-12-03_deploy_platform: state=active
 akai lint (akai/1) — verdict: BLOCK
-  scope  notes  .akai/notes  (4 files)
+  scope  notes  notes  (4 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (4 traces)
 
-  BLOCK .akai/notes/note_2026-12-01_deploy_platform.md  [CONFLICT]  (last commit 2026-12-02)
+  BLOCK notes/note_2026-12-01_deploy_platform.md  [CONFLICT]  (last commit 2026-12-02)
         2 active notes on key=deploy.platform
         fix: human picks the survivor; mark the other superseded
-  BLOCK .akai/notes/note_2026-12-03_deploy_platform.md  [CONFLICT]
+  BLOCK notes/note_2026-12-03_deploy_platform.md  [CONFLICT]
         2 active notes on key=deploy.platform
         fix: human picks the survivor; mark the other superseded
-  WARN  .akai/notes/note_2026-12-01_deploy_platform.md  [NEW-EVIDENCE]  (last commit 2026-12-02)
+  WARN  notes/note_2026-12-01_deploy_platform.md  [NEW-EVIDENCE]  (last commit 2026-12-02)
         trace:trc_fe572168 (2026-12-03T08:00:00Z) speaks to deploy.platform after this note
         fix: review it, then supersede this note or confirm it
 
-summary: 4 notes · 1 docs · 2 servable · 1 warn · 2 block · 0 info
+summary: 4 notes · 1 docs · 1 servable · 1 warn · 2 block · 0 info
 next:    akai close --backfill  — 2 blocking finding(s); those notes may not be served
 next:    akai lint --strict  — CI gate: the same findings, as a hard failure
 
@@ -173,12 +173,12 @@ STEP 13 · 2026-12-03 18:20 — người quyết: note mới thắng
 ──────────────────────────────────────────────────────────────────────────────
   resolve note_2026-12-01_deploy_platform: state=superseded, superseded_by=note_2026-12-03_deploy_platform
 akai lint (akai/1) — verdict: OK
-  scope  notes  .akai/notes  (4 files)
+  scope  notes  notes  (4 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (4 traces)
 
 
-summary: 4 notes · 1 docs · 3 servable · 0 warn · 0 block · 0 info
+summary: 4 notes · 1 docs · 2 servable · 0 warn · 0 block · 0 info
   route: 'deploy lên đâu?'  →  key=deploy.platform
   {"verdict": "ok", "answer": "Chốt lại: vẫn giữ Fly.io, chưa chuyển sang CMC.", "caveats": []}
     cite note:note_2026-12-03_deploy_platform
@@ -191,11 +191,11 @@ STEP 14 · 2027-01-10 (day 40) — trace giải thích hết hạn, chữ gốc 
   trace quyết định thì giữ vĩnh viễn; trace giải thích chỉ giữ khi còn được cite.
   note CI cite đúng trace đã hết hạn:
 akai lint (akai/1) — verdict: BLOCK
-  scope  notes  .akai/notes  (4 files)
+  scope  notes  notes  (4 files)
   scope  docs   docs  (1 files)
   scope  traces .akai/traces  (4 traces)
 
-  BLOCK .akai/notes/note_2026-12-01_ci_pipeline.md  [CITATION-GONE]  (last commit 2026-12-02)
+  BLOCK notes/note_2026-12-01_ci_pipeline.md  [CITATION-GONE]  (last commit 2026-12-02)
         trace:trc_06dd62f8 expired on 2027-01-10; verbatim text is gone
         fix: re-verify the claim from a live source, then re-cite
 
@@ -215,13 +215,13 @@ KẾT — số note và verdict cuối
 
 ══════════════════════════════════════════════════════════════════════════════
 File cuối cùng trên đĩa:
-  .akai/notes/note_2026-12-01_ci_pipeline.md
-  .akai/notes/note_2026-12-01_deploy_platform.md
-  .akai/notes/note_2026-12-01_retry_policy.md
-  .akai/notes/note_2026-12-03_deploy_platform.md
   .akai/traces/2026-12-01.jsonl
   .akai/traces/2026-12-03.jsonl
   docs/deploy.md
+  notes/note_2026-12-01_ci_pipeline.md
+  notes/note_2026-12-01_deploy_platform.md
+  notes/note_2026-12-01_retry_policy.md
+  notes/note_2026-12-03_deploy_platform.md
   src/config.py
 
-workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-5hkjc_el/shop-api
+workdir: /private/var/folders/kn/vtztm3996pd1m22b9wd3c33r_qgbz_/T/akai-flow-_1uomht4/shop-api

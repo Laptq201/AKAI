@@ -1,15 +1,17 @@
 ---
-id: note_01
+format: 1
+id: note_01-interchange-format
 key: akai.interchange_format
 type: decision
 state: active
 valid_from: 2026-12-02
+created_at: 2026-12-02T00:00:00Z
 valid_to: null
 supersedes: []
 superseded_by: null
 authority: human
 sources:
-  - doc:PLAN/09-json-contract.md@sha256:7f96474b19f8
+  - doc:PLAN/09-json-contract.md@sha256:75d5cb927701
   - doc:PLAN/04-decisions.md
 confidence: 1.0
 last_verified: 2026-12-02

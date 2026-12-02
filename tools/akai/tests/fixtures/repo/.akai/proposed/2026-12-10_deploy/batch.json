@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "feature": "deploy",
+  "sha": "a1b2c3d",
+  "created_at": "2026-12-10T17:41:00Z",
+  "notes": [
+    { "id": "note_2026-12-01_retry_policy",
+      "file": "note_2026-12-01_retry_policy.md.proposed",
+      "action": "add_source",
+      "sources_added": ["code:a1b2c3d#src/config.py"] }
+  ]
+}

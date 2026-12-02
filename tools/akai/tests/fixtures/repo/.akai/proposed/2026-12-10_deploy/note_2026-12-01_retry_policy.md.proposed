@@ -1,0 +1,18 @@
+---
+format: 1
+id: note_2026-12-01_retry_policy
+key: retry.policy
+type: fact
+state: active
+authority: code
+valid_from: 2026-12-01
+valid_to: null
+created_at: 2026-12-01T18:00:00Z
+last_verified: 2026-12-10
+verified_by: aoi@a1b2c3d
+sources:
+  - trace:trc_04868eda
+  - code:a1b2c3d#src/config.py
+---
+
+Retry 3 lần, exponential, không phải linear.

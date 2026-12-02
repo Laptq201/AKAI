@@ -1,0 +1,2 @@
+{"v":1,"id":"trc_be5e6241","ts":"2026-12-01T09:12:00Z","actor":"tqlap","role":"human","subject":"deploy.platform","session":"fixture","text":"Chốt: deploy lên CMC Cloud, bỏ Fly.io — dữ liệu phải ở VN; runbook là docs/deploy.md","text_state":"live"}
+{"v":1,"id":"trc_04868eda","ts":"2026-12-01T09:20:00Z","actor":"tqlap","role":"human","subject":"retry.policy","session":"fixture","text":"Nhớ là retry 3 lần exponential, không phải linear","text_state":"live"}

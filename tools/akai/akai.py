@@ -25,6 +25,7 @@ CONTRACT = "akai/1"
 
 SEVERITY = {
     "NO-FRONTMATTER": "block",
+    "BAD-FORMAT": "block",
     "KEY-MISSING": "block",
     "UNVERIFIED": "block",
     "BAD-STATE": "block",
@@ -41,7 +42,14 @@ SEVERITY = {
     "ATTESTED": "info",
     "UNCLASSIFIED": "info",
 }
-STATES = {"active", "superseded", "archived", "deleted", "believed", "unverified"}
+STATES = {"active", "superseded", "archived", "deleted", "unverified"}
+TYPES = {"decision", "fact", "preference", "reference", "proposal", "question"}
+AUTHORITIES = {"code", "doc", "human", "human-attested", "chat"}
+SOURCE_KINDS = {"code", "doc", "trace", "ext"}
+KEY_RE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z0-9_][a-z0-9_-]*)+")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}")
+TRACE_ROLES = {"human", "ai", "tool", "system"}
+TEXT_STATES = {"live", "cold", "expired"}
 
 
 # ----------------------------------------------------------------- envelope
@@ -140,22 +148,46 @@ def finding(nid: str, path: str, signal: str, why: str, fix: str = "", **evidenc
     }
 
 
-def load_traces(dirs: list[str]) -> dict[str, dict]:
+TRACE_REQUIRED = ("v", "id", "ts", "actor", "role", "text", "text_state")
+
+
+def load_traces(dirs: list[str], root: Path | None = None) -> tuple[dict, list[dict]]:
     """id -> trace object. A trace is the atom of evidence: immutable, append-only."""
     out: dict[str, dict] = {}
+    findings: list[dict] = []
     for d in dirs:
         for f in sorted(Path(d).rglob("*.jsonl")):
-            for line in f.read_text().splitlines():
+            bad: list[str] = []
+            for i, line in enumerate(f.read_text().splitlines(), 1):
                 line = line.strip()
                 if not line:
                     continue
                 try:
                     obj = json.loads(line)
                 except json.JSONDecodeError:
+                    bad.append(f"line {i}: not JSON")
                     continue
-                if isinstance(obj, dict) and obj.get("id"):
+                if not isinstance(obj, dict):
+                    bad.append(f"line {i}: not an object")
+                    continue
+                missing = [k for k in TRACE_REQUIRED if k not in obj]
+                if missing:
+                    bad.append(f"line {i}: missing {', '.join(missing)}")
+                elif obj["v"] != 1:
+                    bad.append(f"line {i}: v={obj['v']!r}, this tool reads v=1")
+                elif obj.get("role") not in TRACE_ROLES:
+                    bad.append(f"line {i}: role={obj.get('role')!r}")
+                elif obj.get("text_state") not in TEXT_STATES:
+                    bad.append(f"line {i}: text_state={obj.get('text_state')!r}")
+                else:
                     out[obj["id"]] = obj
-    return out
+            if bad:
+                rel = str(f.relative_to(root)) if root and f.is_relative_to(root) else str(f)
+                shown = "; ".join(bad[:3]) + (f"; +{len(bad) - 3} more" if len(bad) > 3 else "")
+                findings.append(finding(f.stem, rel, "BAD-FORMAT",
+                                        f"trace line does not match format 1: {shown}",
+                                        "see PLAN/13-formats.md §2", bytes=f.stat().st_size))
+    return out, findings
 
 
 def git_path_changed(top: Path | None, since: str, path: str, head: str | None) -> bool:
@@ -211,11 +243,40 @@ def lint_notes(root: Path, notes_dir: Path, traces: dict[str, dict] | None = Non
                                "add frontmatter: state, key, sources, valid_from, authority", **ev))
             continue
 
+        problems = []
+        if str(n.get("format")) != "1":
+            problems.append("format must be 1")
+        if n.get("id") != p.stem:
+            problems.append(f"id={n.get('id')!r} must equal the file stem {p.stem!r}")
+        elif not ID_RE.fullmatch(str(n.get("id"))):
+            problems.append("id does not match ^[a-z0-9][a-z0-9_-]{2,63}$")
+        if n.get("key") and not KEY_RE.fullmatch(str(n.get("key"))):
+            problems.append(f"key={n.get('key')!r} is not namespace.topic")
+        if n.get("type") not in TYPES:
+            problems.append(f"type={n.get('type')!r} is not one of {', '.join(sorted(TYPES))}")
+        if n.get("authority") not in AUTHORITIES:
+            problems.append(f"authority={n.get('authority')!r} is not one of {', '.join(sorted(AUTHORITIES))}")
+        if not n.get("valid_from"):
+            problems.append("valid_from is required")
+        if not n.get("created_at"):
+            problems.append("created_at is required")
+        for s_ in n.get("sources") or []:
+            if s_.split(":", 1)[0] not in SOURCE_KINDS:
+                problems.append(f"source {s_!r}: only code/doc/trace/ext may be cited here")
+        if problems:
+            out.append(finding(n["_id"], rel, "BAD-FORMAT",
+                               "frontmatter does not match format 1: " + "; ".join(problems),
+                               "see PLAN/13-formats.md §3-5, then fix the field named above", **ev))
+
         state = n.get("state")
         if state not in STATES:
             out.append(finding(n["_id"], rel, "BAD-STATE", f"unknown state={state!r}",
                                "use one of: " + ", ".join(sorted(STATES)), **ev))
             continue
+        if state == "active" and n.get("authority") == "chat":
+            out.append(finding(n["_id"], rel, "BAD-STATE",
+                               "active note whose only authority is chat; that is a belief, not a fact",
+                               "attach a code/doc/human source, or leave it unverified", **ev))
         if state == "active" and n.get("valid_to"):
             out.append(finding(n["_id"], rel, "BAD-STATE", f"active but valid_to={n['valid_to']}",
                                "set state=superseded, or valid_to=null", **ev))
@@ -273,12 +334,13 @@ def lint_notes(root: Path, notes_dir: Path, traces: dict[str, dict] | None = Non
                                        f"verified on {sha}, HEAD is {head}, and {cpath} changed since",
                                        "re-derive code facts (AOI) and update the citation", **ev))
 
-        if state == "active" and n.get("valid_from") and traces:
+        if state == "active" and (n.get("created_at") or n.get("valid_from")) and traces:
             own = {x.split(":", 1)[1] for x in (n.get("sources") or []) if x.startswith("trace:")}
             for tid, t in traces.items():
                 if tid in own or t.get("text_state") == "expired":
                     continue
-                if t.get("subject") == n.get("key") and str(t.get("ts", "")) > str(n["valid_from"]):
+                since = n.get("created_at") or n["valid_from"]
+                if t.get("subject") == n.get("key") and str(t.get("ts", "")) > str(since):
                     out.append(finding(n["_id"], rel, "NEW-EVIDENCE",
                                        f"trace:{tid} ({t.get('ts')}) speaks to {t.get('subject')} after this note",
                                        "review it, then supersede this note or confirm it", trace=tid, **ev))
@@ -407,7 +469,7 @@ def main(argv: list[str]) -> int:
 
     scope, findings = [], []
     sum_notes = sum_docs = 0
-    traces = load_traces(args.traces)
+    traces, trace_findings = load_traces(args.traces, root)
     active_paths: set[str] = set()
     for d in args.notes:
         p = (root / d).resolve()
@@ -431,7 +493,8 @@ def main(argv: list[str]) -> int:
         sum_docs += meta["files"]
         scope.append({"path": d, "kind": "docs", "files": meta["files"]})
 
-    if traces:
+    if traces or trace_findings:
+        findings += trace_findings
         scope.append({"path": ", ".join(args.traces), "kind": "traces", "files": len(traces)})
 
     vendor = lint_vendor(root)
