@@ -15,7 +15,7 @@ The live decisions are D-20…D-27.
 | P3 | Write path | D-23 | **done** — `close(plan)`, `resolve`, `freeze` |
 | P4 | Code evidence | D-23 + AOI | **done** — `close(do)` + `aoi mint` |
 | P5 | Lifecycle | D-16, D-20a | next — `ingest`, `expire` |
-| P6 | Adapters | none | later — skill, MCP, CI |
+| P6 | Adapters | none | partial — skill done; MCP, CI later |
 | P7 | Scale and many authors | D-26 | deferred |
 
 ---
@@ -69,8 +69,8 @@ The live decisions are D-20…D-27.
 
 ## P6: Adapters
 
-- Deliver: a skill, an MCP server and a CI job over the same contract. They are disposable: the store and
-  the lint rules are the product.
+- Deliver: a skill ([`skills/akai/SKILL.md`](../skills/akai/SKILL.md)), an MCP server and a CI job over the
+  same contract. They are disposable: the store and the lint rules are the product.
 - Done when: an adapter adds no rule, no state and no field; it only calls commands and renders them.
 
 ## P7: Scale and many authors

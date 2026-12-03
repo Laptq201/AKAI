@@ -1,6 +1,6 @@
 # AKAI
 
-**Status: P0–P4 built, 2026-12-03.** `tools/akai/akai.py` implements the contract `akai/1`: `init`, `lint`,
+**Status: P0–P4 built, P6 skill adapter added, 2026-12-03.** `tools/akai/akai.py` implements the contract `akai/1`: `init`, `lint`,
 `status`, `quarantine`, `ask` (tiers 0 and 2, plus the tier-1 seam), `close --phase plan|do`, `resolve` and
 `freeze`. Deterministic, stdlib only, no model inside the tool. This repository carries its own store at
 `.akai/store.json`.
@@ -50,7 +50,29 @@ All planning lives in [PLAN/](PLAN/README.md). Read 04 and 05 to decide what hap
 | `tools/akai/demo/ask.py` | The read-path walkthrough in `PLAN/14` |
 | `tools/akai/demo/close_do.py` | The freeze → `close(do)` → `resolve` → `ask` walkthrough; calls the real AOI mint |
 | `tools/akai/tests/` | Contract tests and one valid example of every artifact |
+| `skills/akai/SKILL.md` | The disposable adapter: one command, the render rules, the refusal cases |
 | `notes/` | Governed notes — the only files that need frontmatter |
+
+## Using it from an LLM session
+
+The skill is the adapter. Install it where the agent discovers skills, then ask a question:
+
+```bash
+mkdir -p .opencode/skills/akai
+cp skills/akai/SKILL.md .opencode/skills/akai/SKILL.md
+export AKAI_HOME=/path/to/AKAI          # or AKAI_TOOL=/path/to/AKAI/tools/akai/akai.py
+```
+
+A fresh session must call the tool before answering. The contract it has to obey:
+
+- `ok` → the `answer` field, then `citations`.
+- `block` → "no evidence", the `caveats`, and **no answer from general knowledge**.
+- never a citation the tool did not return.
+
+The test that matters is the refusal: ask something the store does not cover (an invented symbol, a
+question about a different project) and check that the agent says so instead of answering from priors. A
+wrong route that still produces a cited but irrelevant answer is the dangerous failure, so read `answer` and
+`citations`, not only `verdict`.
 
 ## Notes
 
