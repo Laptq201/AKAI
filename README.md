@@ -1,8 +1,8 @@
 # AKAI
 
-**Status: P0–P4 built, 2026-12-03.** `tools/akai/akai.py` implements the contract `akai/1`: `lint`, `status`,
-`quarantine`, `ask` (tiers 0 and 2, plus the tier-1 seam), `close --phase plan|do`, `resolve` and `freeze`.
-Deterministic, stdlib only, no model inside the tool. This repository carries its own store at
+**Status: P0–P4 built, 2026-12-03.** `tools/akai/akai.py` implements the contract `akai/1`: `init`, `lint`,
+`status`, `quarantine`, `ask` (tiers 0 and 2, plus the tier-1 seam), `close --phase plan|do`, `resolve` and
+`freeze`. Deterministic, stdlib only, no model inside the tool. This repository carries its own store at
 `.akai/store.json`.
 
 AKAI is the successor to [akame](../akame): where akame is an agent for one team's DevOps work, AKAI is a
@@ -44,7 +44,7 @@ All planning lives in [PLAN/](PLAN/README.md). Read 04 and 05 to decide what hap
 
 | Path | What it is |
 |---|---|
-| `tools/akai/akai.py` | The tool: `lint`, `status`, `quarantine`, `ask`, `close`, `resolve`, `freeze`, `version` |
+| `tools/akai/akai.py` | The tool: `init`, `lint`, `status`, `quarantine`, `ask`, `close`, `resolve`, `freeze`, `version` |
 | `.akai/store.json` | This repository's marker: format 1, `notes/`, docs in `PLAN/` |
 | `tools/akai/demo/flow.py` | The walkthrough in `PLAN/12`: runs the loop and prints it |
 | `tools/akai/demo/ask.py` | The read-path walkthrough in `PLAN/14` |

@@ -4,6 +4,7 @@
 Deterministic. No network, no model, stdlib only. Every command prints one JSON
 object on stdout (see PLAN/09-json-contract.md, contract `akai/1`).
 
+    akai init --project <name> [--overview TEXT] [--source README.md]
     akai lint --notes notes --docs PLAN [--strict] [--text]
     akai ask "question" [--context|--check FILE]
     akai close --phase plan
@@ -28,7 +29,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 CONTRACT = "akai/1"
 
 SEVERITY = {
@@ -715,6 +716,14 @@ def cmd_quarantine(args) -> int:
 # against normalise(question), so the lists and the question live in the same shape.
 WHY_WORDS = ("tai sao", "vi sao", "why", "ly do")
 CHOICE_WORDS = ("nen chon", "so sanh", "hay hon", "tot hon", "which", "trade off", "tradeoff", "nen dung")
+# Questions about the project itself rarely name a topic. These words count as the
+# `project` namespace, so an overview note is reachable without an alias (PLAN/14 §3.2).
+META_PHRASES = ("codebase", "project", "repo", "repository", "du an", "he thong")
+
+
+def is_meta_question(text: str) -> bool:
+    q = normalise(text)
+    return any(re.search(rf"\b{re.escape(p)}\b", q) for p in META_PHRASES)
 
 
 def normalise(text: str) -> str:
@@ -758,7 +767,10 @@ def route(question: str, keys: list[str], aliases: dict[str, str]) -> tuple[str 
     h = question_hash(question)
     if h in aliases and aliases[h] in keys:
         return aliases[h], "alias"
-    words = set(normalise(question).split())
+    q = normalise(question)
+    words = set(q.split())
+    if is_meta_question(question):
+        words.add("project")
     score = {k: sum(1 for seg in k.split(".") if seg in words) for k in keys}
     best = max(score.values(), default=0)
     if best == 0:
@@ -898,14 +910,33 @@ def cmd_ask(args) -> int:
         why = ("two keys match equally; a human has to say which"
                if how == "ambiguous" else "no key matches the question")
         caveats.append(f"ROUTE-UNCONFIRMED: {why}")
-        actions.append({"command": "akai close --phase plan",
-                        "why": "an LLM may propose an alias at close; a human approves it"})
+        if how == "ambiguous":
+            actions.append({"command": "add one line to .akai/aliases.jsonl",
+                            "why": "two keys score equally; an alias is a human decision, not a coin flip"})
+        elif not keys and not store:
+            actions.append({"command": "akai init --project <name> --overview \"<one paragraph>\"",
+                            "why": "the store has no notes yet; create it with an overview note"})
+        elif is_meta_question(args.question):
+            actions.append({"command": "write notes/note_overview.md with key: project.overview",
+                            "why": "the question is about the project itself; no note covers it yet"})
+        else:
+            actions.append({"command": "akai close --phase plan",
+                            "why": "no note covers this question; write one. An alias can only point "
+                                   "at a key that already exists"})
     else:
         active = [n for n in notes if n.get("key") == key and n.get("state") == "active"]
         if not active:
-            caveats.append(f"NO-EVIDENCE: no active note on {key}")
-            actions.append({"command": "akai close --phase plan",
-                            "why": "distil a note from the traces before answering this"})
+            waiting = [n for n in notes if n.get("key") == key and n.get("state") == "unverified"]
+            if waiting:
+                ids = ", ".join(n["_id"] for n in waiting)
+                caveats.append(f"NO-EVIDENCE: {key} has an unverified note ({ids}); it cannot be served")
+                actions.append({"command": f"add a doc:/trace:/code: source to {waiting[0]['_id']}, "
+                                           f"then akai resolve --approve {waiting[0]['_id']}",
+                                "why": "unverified is not evidence; approve only after a source is attached"})
+            else:
+                caveats.append(f"NO-EVIDENCE: no active note on {key}")
+                actions.append({"command": "akai close --phase plan",
+                                "why": "distil a note from the traces before answering this"})
         elif len(active) > 1:
             caveats.append(f"CONFLICT: {len(active)} active notes on {key}; a human picks the survivor")
             withheld = [{"id": n["_id"], "why": "CONFLICT"} for n in active]
@@ -1114,6 +1145,120 @@ def all_notes(notes_dir: Path) -> list[dict]:
         n["_path"], n["_id"] = f, f.stem
         out.append(n)
     return out
+
+
+def cmd_init(args) -> int:
+    root = Path(args.root).resolve()
+    store_path = root / STORE_FILE
+    if store_path.exists():
+        print(json.dumps(fail("init", "STORE_EXISTS", f"{STORE_FILE} already exists",
+                              "edit the store, or choose another --root"), ensure_ascii=False))
+        return 3
+    project = (args.project or "").strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", project):
+        print(json.dumps(fail("init", "USAGE", "--project must be lower-case a-z0-9._-",
+                              'akai init --project shop-api --overview "..."'), ensure_ascii=False))
+        return 3
+    overview = (args.overview or "").strip()
+    if args.overview and not overview:
+        print(json.dumps(fail("init", "USAGE", "--overview cannot be empty",
+                              'pass one paragraph, or omit the flag'), ensure_ascii=False))
+        return 3
+
+    def rel(value: str, what: str) -> str | None:
+        p = Path(value)
+        if p.is_absolute() or ".." in p.parts:
+            print(json.dumps(fail("init", "USAGE", f"{what} must be relative to --root",
+                                  f"use a path like notes or docs"), ensure_ascii=False))
+            return None
+        return str(p)
+
+    notes_rel = rel(args.notes or "notes", "--notes")
+    traces_rel = rel(args.traces or ".akai/traces", "--traces")
+    docs_rel = args.docs or (["docs"] if (root / "docs").is_dir() else [])
+    if notes_rel is None or traces_rel is None:
+        return 3
+    for d in docs_rel:
+        if rel(d, "--docs") is None:
+            return 3
+
+    (root / notes_rel).mkdir(parents=True, exist_ok=True)
+    (root / traces_rel).mkdir(parents=True, exist_ok=True)
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    store = {"format": 1, "project": project, "notes": notes_rel, "docs": docs_rel,
+             "traces": traces_rel, "freezes": ".akai/freezes.jsonl",
+             "aliases": ".akai/aliases.jsonl", "created_at": now()}
+    store_path.write_text(json.dumps(store, ensure_ascii=False, indent=2) + "\n")
+    ignores = store_path.parent / ".gitignore"
+    if not ignores.exists():
+        ignores.write_text("# memory is personal (D-26): the conversation never goes into git\n"
+                           "traces/\n# batches are working state, not history\nproposed/\n")
+
+    note_path = root / notes_rel / "note_overview.md"
+    source = ""
+    if overview:
+        if args.source:
+            src_rel = rel(args.source, "--source")
+            if src_rel is None:
+                return 3
+            candidate = root / src_rel
+            if not candidate.is_file():
+                print(json.dumps(fail("init", "NOT_FOUND", f"--source {args.source} is not a file",
+                                      "pass a doc that exists, or omit --source"), ensure_ascii=False))
+                return 3
+            source = src_rel
+        else:
+            for c in ("README.md", "ARCHITECTURE.md", "docs/README.md"):
+                if (root / c).is_file():
+                    source = c
+                    break
+        meta = {
+            "format": 1, "id": "note_overview", "key": "project.overview", "type": "fact",
+            "state": "active" if source else "unverified",
+            "valid_from": today(), "created_at": now(), "valid_to": None,
+            "supersedes": [], "superseded_by": None,
+            "authority": "doc" if source else "human",
+            "sources": [f"doc:{source}@sha256:{hashlib.sha256((root / source).read_bytes()).hexdigest()[:12]}"]
+                       if source else [],
+            "confidence": 1.0 if source else 0.5,
+            "last_verified": today() if source else None,
+            "verified_by": "init" if source else None,
+        }
+        note_path.write_text(render_note(meta, overview))
+
+    caveats = []
+    if overview and not source:
+        caveats.append("the overview note is unverified: no README/ARCHITECTURE was found; "
+                       "add a doc: source, then akai resolve --approve note_overview")
+    actions = []
+    if overview:
+        actions.append({"command": "akai lint", "why": "confirm the new store and note are clean"})
+    else:
+        actions.append({"command": "write notes/note_overview.md with key: project.overview",
+                        "why": "the first question is usually what this project is; give it one note"})
+    env = envelope("init", verdict="ok", caveats=caveats, next_actions=actions,
+                   scope=[{"path": str(store_path.relative_to(root)), "kind": "store", "files": 1}]
+                         + ([{"path": str(note_path.relative_to(root)), "kind": "notes", "files": 1}]
+                            if overview else []),
+                   summary={"notes": 1 if overview else 0, "docs": 0,
+                            "servable": 1 if overview and source else 0,
+                            "warn": 0, "block": 0, "info": 0, "signals": 0})
+    if args.text:
+        print(f"akai init ({CONTRACT}) — {project}: store created")
+        print(f"  store  {store_path.relative_to(root)}")
+        if overview:
+            label = "active" if source else "unverified"
+            src = f", doc:{source}" if source else ", no source"
+            print(f"  note   {note_path.relative_to(root)}  ({label}{src})")
+        else:
+            print("  note   none; add --overview, or write notes/note_overview.md")
+        for c in caveats:
+            print(f"  caveat {c}")
+        for a in actions:
+            print(f"  next   {a['command']}  — {a['why']}")
+    else:
+        print(json.dumps(env, ensure_ascii=False, indent=2))
+    return 0
 
 
 def cmd_freeze(args) -> int:
@@ -1807,6 +1952,16 @@ def main(argv: list[str]) -> int:
     fp.add_argument("--root", default=".")
     fp.add_argument("--text", action="store_true")
 
+    ip = sub.add_parser("init", help="create a store and a project.overview note")
+    ip.add_argument("--project", default="", help="lower-case project name")
+    ip.add_argument("--overview", default="", help="one paragraph: what this project is")
+    ip.add_argument("--source", default="", help="doc that supports the overview; default README/ARCHITECTURE")
+    ip.add_argument("--notes", default="", help="notes directory; default notes")
+    ip.add_argument("--docs", action="append", default=[], help="document root; repeatable")
+    ip.add_argument("--traces", default="", help="trace directory; default .akai/traces")
+    ip.add_argument("--root", default=".")
+    ip.add_argument("--text", action="store_true")
+
     sub.add_parser("version")
 
     args = ap.parse_args(argv)
@@ -1860,6 +2015,9 @@ def main(argv: list[str]) -> int:
 
     if args.cmd == "freeze":
         return cmd_freeze(args)
+
+    if args.cmd == "init":
+        return cmd_init(args)
 
     if args.cmd == "quarantine":
         if args.redact and args.keep:

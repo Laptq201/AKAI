@@ -97,6 +97,20 @@ of its dot-separated segments appear as **whole tokens** in the question. Take t
 A tie is a refusal, never a coin flip: two plausible keys mean the question is underspecified, and a wrong
 route into a key that *does* have a note is the only failure mode that produces a confident wrong answer.
 
+### 3.2.1 Meta words reach the project namespace
+
+The first question a person asks is usually about the project itself — "codebase này nói về cái gì?", "repo
+này làm gì?" — and it names no topic. So a fixed set of words counts as the `project` segment for scoring:
+
+`codebase`, `project`, `repo`, `repository`, `du an`, `he thong` (after normalisation).
+
+- `Codebase này nói về cái gì vậy?` → `codebase` adds `project` → `project.overview` (score 1) → route.
+- `retry policy là gì?` → no meta word; `retry`+`policy` still wins `retry.policy` over `project.overview`.
+
+The list is closed and deterministic: a new word is a contract change, not a synonym the model guesses. If two
+overview keys exist (`project.overview` and `codebase.overview`), both score and the tie refuses — one key per
+concept, or an alias.
+
 ### 3.3 The key set
 
 Every key that appears on a note, **in any state**. A key that exists with no `active` note must produce

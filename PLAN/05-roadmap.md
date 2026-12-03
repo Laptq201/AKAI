@@ -29,7 +29,8 @@ The live decisions are D-20…D-27.
 
 ## P1: Store and lint
 
-- Deliver: `.akai/store.json` discovered upward (D-24); `lint`, `status`, `quarantine`; note-vs-document,
+- Deliver: `.akai/store.json` discovered upward (D-24); `init` writes the store and the `project.overview`
+  note; `lint`, `status`, `quarantine`; note-vs-document,
   the state machine, secret detection and holds (D-25); `trace:` citations are personal (D-26).
 - Done when: a clean store lints `ok`; every signal in 10 has a test; a secret never reaches a note without a
   human decision.
@@ -38,7 +39,8 @@ The live decisions are D-20…D-27.
 
 - Deliver: `ask` with three tiers (D-27). Tier 0 copies the note's first paragraph, tier 2 refuses, and tier 1
   is a two-command seam (`--context`, `--check`) with no model inside the tool. Routing by a committed
-  hash-only alias table plus a deterministic token rule; a tie refuses.
+  hash-only alias table plus a deterministic token rule; a closed meta-word set reaches `project.overview`; a
+  tie refuses.
 - Done when: two machines get the same `answer`, `citations`, `caveats` and `withheld` at tiers 0 and 2;
   tier 1 cannot widen a citation or invent a number.
 

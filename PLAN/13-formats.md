@@ -59,6 +59,10 @@ and proves nothing; a stray `.akai/` without this file proves nothing either.
 | `aoi` | object | no | `{"mint": "<path>"}`; how `close --phase do` reaches AOI. Default: a sibling `AOI/skills/aoi/scripts/aoi_mint.py` |
 | `created_at` | timestamp | no | when the store was created |
 
+`akai init` writes this file plus the first note, `notes/note_overview.md` with key `project.overview`. The
+overview is the one note every store needs: it answers "what is this project?" and, with no `README.md` or
+`ARCHITECTURE.md` to cite, it starts `state: unverified` rather than pretending to evidence it does not have.
+
 **Discovery** works like `git`: from the working directory, walk upward and stop at the first directory that
 contains a valid `.akai/store.json`. In a monorepo the nearest store wins; `--root` overrides the start, and
 explicit `--notes`/`--docs`/`--traces` override everything. An unknown or malformed descriptor is an error,

@@ -447,6 +447,92 @@ class TestAsk(unittest.TestCase):
                 self.assertIn(c.split(":", 1)[0], akai.SEVERITY, f"{q}: {c}")
 
 
+class TestRoute(unittest.TestCase):
+    """PLAN/14 §3.2: a meta word reaches the project namespace, without an alias."""
+
+    def test_meta_words_score_the_project_namespace(self):
+        for q in ("Codebase này nói về cái gì vậy?",
+                  "repo này làm gì?",
+                  "dự án này là gì?",
+                  "hệ thống này dùng để làm gì?"):
+            self.assertEqual(akai.route(q, ["project.overview"], {}),
+                             ("project.overview", "rule"), q)
+
+    def test_two_overviews_tie_and_refuse(self):
+        self.assertEqual(akai.route("codebase này là gì?",
+                                    ["project.overview", "codebase.overview"], {}),
+                         (None, "ambiguous"))
+
+    def test_meta_does_not_steal_a_topic_question(self):
+        self.assertEqual(akai.route("retry policy là gì?",
+                                    ["project.overview", "retry.policy"], {}),
+                         ("retry.policy", "rule"))
+
+
+class TestInit(unittest.TestCase):
+    """PLAN/13 §1.1: a store starts with the one note every project needs."""
+
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.root = Path(self._d.name)
+        (self.root / "README.md").write_text("# Shop API\n\nA small service.\n")
+
+    def tearDown(self):
+        self._d.cleanup()
+
+    def init(self, *args: str) -> tuple[int, dict]:
+        return run("init", "--root", str(self.root), *args)
+
+    def test_init_creates_a_store_and_an_overview_note(self):
+        code, env = self.init("--project", "shop-api", "--overview",
+                              "shop-api is a small service that deploys to CMC Cloud.")
+        self.assertEqual((code, env["verdict"]), (0, "ok"))
+        self.assertTrue((self.root / ".akai/store.json").is_file())
+        ignores = (self.root / ".akai/.gitignore").read_text()
+        self.assertIn("traces/", ignores)
+        self.assertIn("proposed/", ignores)
+        text = (self.root / "notes/note_overview.md").read_text()
+        self.assertIn("key: project.overview", text)
+        self.assertIn("state: active", text)
+        self.assertIn("authority: doc", text)
+        self.assertIn("doc:README.md@sha256:", text)
+        code, env = run("lint", "--root", str(self.root))
+        self.assertEqual((code, env["verdict"]), (0, "ok"), env["findings"])
+
+    def test_ask_answers_the_overview_question(self):
+        body = "shop-api is a small service that deploys to CMC Cloud."
+        self.init("--project", "shop-api", "--overview", body)
+        code, env = run("ask", "Codebase này nói về cái gì vậy?", "--root", str(self.root))
+        self.assertEqual((code, env["verdict"], env["ask"]["key"]), (0, "ok", "project.overview"))
+        self.assertEqual(env["answer"], body)
+        self.assertIn("note:note_overview", env["citations"])
+
+    def test_init_refuses_to_overwrite_a_store(self):
+        self.init("--project", "shop-api", "--overview", "one")
+        code, env = self.init("--project", "shop-api", "--overview", "two")
+        self.assertEqual((code, env["error"]["code"]), (3, "STORE_EXISTS"))
+
+    def test_overview_without_a_source_is_unverified(self):
+        (self.root / "README.md").unlink()
+        code, env = self.init("--project", "bare", "--overview", "bare is a service.")
+        self.assertEqual(code, 0)
+        text = (self.root / "notes/note_overview.md").read_text()
+        self.assertIn("state: unverified", text)
+        self.assertIn("sources:", text)
+        code, env = run("ask", "codebase là gì?", "--root", str(self.root))
+        self.assertEqual(code, 2)
+        self.assertIn("NO-EVIDENCE", env["caveats"][0])
+        self.assertIn("approve", json.dumps(env["next_actions"]))
+
+    def test_init_without_an_overview_points_at_the_note(self):
+        code, env = self.init("--project", "bare")
+        self.assertEqual(code, 0)
+        self.assertFalse((self.root / "notes/note_overview.md").exists())
+        code, env = run("ask", "codebase là gì?", "--root", str(self.root))
+        self.assertEqual(code, 2)
+        self.assertIn("project.overview", json.dumps(env["next_actions"]))
+
+
 class TestWritePath(unittest.TestCase):
     """PLAN/14 §5, §7: close proposes, resolve applies, freeze pins, the tier-1 seam validates."""
 

@@ -24,7 +24,7 @@ Every command prints exactly one JSON object to stdout:
 {
   "contract": "akai/1",
   "command": "lint",
-  "tool": { "name": "akai", "version": "0.3.0", "contract": "akai/1" },
+  "tool": { "name": "akai", "version": "0.4.0", "contract": "akai/1" },
   "generated_at": "2026-12-01T09:12:00Z",
   "scope": [
     { "path": "AKAI/PLAN", "kind": "notes", "files": 9 },
@@ -47,7 +47,7 @@ Field rules:
 | Field | Type | Rule |
 |---|---|---|
 | `contract` | string | constant `akai/1`; a client that does not know it must stop |
-| `command` | string | `lint` · `ask` · `close` · `resolve` · `freeze` · `status` · `quarantine` · `version` |
+| `command` | string | `init` · `lint` · `ask` · `close` · `resolve` · `freeze` · `status` · `quarantine` · `version` |
 | `verdict` | enum | `ok` · `warn` · `block` · `error` |
 | `scope` | array | what was read; always explicit, never "the whole disk" |
 | `summary` | object | counts; `signals` = findings total |
