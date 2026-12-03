@@ -11,8 +11,8 @@ supersedes: []
 superseded_by: null
 authority: human
 sources:
-  - doc:PLAN/09-json-contract.md@sha256:24ca31bcab40
-  - doc:PLAN/13-formats.md@sha256:1711fe29de80
+  - doc:PLAN/09-json-contract.md@sha256:2341562a0c37
+  - doc:PLAN/13-formats.md@sha256:f5bb0eca361f
 confidence: 1.0
 last_verified: 2026-12-02
 verified_by: manual

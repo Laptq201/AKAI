@@ -1,5 +1,9 @@
 # How akame and the runtime connect
 
+**Status: history, 2026-12-03.** The mapping below was the bridge from akame to the runtime. The pivot to
+AKAI replaced the graph, tracker and wiki with notes and citations; see
+[04-decisions.md](04-decisions.md) D-20…D-27 and [05-roadmap.md](05-roadmap.md).
+
 [01-runtime-design.md](01-runtime-design.md) is the target. akame ([02-akame-today.md](02-akame-today.md)) is a
 smaller system that already does part of it. This file says which parts overlap, what each side lacks, and
 where they disagree. Items marked **proposed** depend on a decision in [04-decisions.md](04-decisions.md).

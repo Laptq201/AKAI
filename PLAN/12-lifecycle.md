@@ -17,7 +17,7 @@ working, what happens, in what order, and who does it?**
 | plan changes | `close --phase plan` | classify turns, propose or supersede notes | ~1 pass |
 | during implementation | **nothing** | code moves; notes are not touched | 0 |
 | feature is final | `akai freeze` | record `{feature, sha}` in the store | 0 |
-| feature is final | `close --phase do` | attach `code:<sha>#path`, propose one batch | ~1 pass |
+| feature is final | `close --phase do` | ask AOI to mint `code:<sha>#path` for each fact, propose one batch | 0 in the tool; AOI is deterministic |
 | when a note is proposed | `resolve` | **human** flips the state | 0 |
 | every question | `ask` | route → gate → serve the note, or refuse | **0** at tier 0 and 2; 1 generation at tier 1 |
 | every commit / MR | `lint --strict` | CI gate | 0 |
@@ -42,10 +42,12 @@ FREEZE         akai freeze   one record: {feature, sha}
 
 `close(do)` classifies rather than rewrites: a **decision** keeps `authority: human` (config in the repo does
 not make a decision a code fact), a **fact** becomes `authority: code` with `verified_by: aoi@<sha>`, and a
-**mixed** note is split. Trace evidence is appended, never replaced.
+**mixed** note is refused with `MIXED-NEEDS-SPLIT` until a human splits it. Trace evidence is appended, never
+replaced.
 
-The walkthrough below runs the **fallback** rhythm — one close per day — because `freeze` and a batch
-`close(do)` are not implemented yet. Every verdict in it is still the tool's.
+The walkthrough below still runs the **fallback** rhythm — one close per day — so its transcript stays
+readable; the freeze rhythm is covered by `TestWritePath` and by the `close(do)` tests. Every verdict in the
+walkthrough is still the tool's.
 
 ### 1.2 A secret stops the turn, not the day (D-25)
 
@@ -323,8 +325,8 @@ No database and no service. `grep`, `jq` and `git diff` all work on the store as
 | every verdict and signal in §2 | real, computed by `akai.py` |
 | `ask` in steps 4, 6, 8, 12, 13 | **real** — the command itself, tiers 0 and 2 ([14](14-ask.md)) |
 | `close`, `resolve` in the demo | sketches: they also attach doc/code sources, which the real `close --phase plan` leaves to `close --phase do` (AOI) |
-| real `close --phase plan`, `resolve --batch/--approve/--keep/--key`, `freeze`, `ask --context/--check` | **real**, covered by `TestWritePath` ([14](14-ask.md) §5, §7) |
-| `freeze`, `close --phase do`, batch `resolve` | **not implemented, not in the demo** (D-23). The demo closes at day end, the fallback rhythm |
+| real `close --phase plan`, `resolve --batch/--approve/--keep/--key`, `freeze`, `close --phase do`, `ask --context/--check` | **real**, covered by `TestWritePath` ([14](14-ask.md) §5, §7) |
+| `ingest`, `expire` | **not implemented**: P5. The demo appends traces and expires one by hand |
 
 Running the walkthrough required four signals that were already specified in `10-invariants.md`:
 
@@ -352,10 +354,12 @@ Both are now implemented and covered by the walkthrough; neither was a behaviour
 ```bash
 python3 tools/akai/demo/flow.py                  # sandbox under a temp dir
 python3 tools/akai/demo/flow.py --workdir /tmp/x # or a fixed one
+python3 tools/akai/demo/close_do.py              # freeze → close(do) → resolve → ask
 ```
 
 It writes a throwaway git repo and store, and prints the transcript in §2. The recorded output of
-2026-12-02 is in [`tools/akai/demo/transcript.txt`](../tools/akai/demo/transcript.txt).
+2026-12-02 is in [`tools/akai/demo/transcript.txt`](../tools/akai/demo/transcript.txt); the `close(do)`
+walkthrough is in [`tools/akai/demo/transcript-close-do.txt`](../tools/akai/demo/transcript-close-do.txt).
 
 ## 7. Cost model, in one line
 

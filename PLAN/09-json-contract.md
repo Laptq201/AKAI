@@ -24,7 +24,7 @@ Every command prints exactly one JSON object to stdout:
 {
   "contract": "akai/1",
   "command": "lint",
-  "tool": { "name": "akai", "version": "0.2.0", "contract": "akai/1" },
+  "tool": { "name": "akai", "version": "0.3.0", "contract": "akai/1" },
   "generated_at": "2026-12-01T09:12:00Z",
   "scope": [
     { "path": "AKAI/PLAN", "kind": "notes", "files": 9 },
@@ -134,9 +134,12 @@ Fixed names. Adding one is a contract change.
 | `BATCH-INVALID` | block | `resolve --batch` refused a batch: a proposed note is malformed or unsafe |
 | `RECOMMEND` | info | `resolve --key` picked a winner by the fixed order; nothing changed |
 | `DECIDED` | info | `resolve --keep` applied a human decision; the `why` is in the caveat |
+| `CODE-UNMATCHED` | info | `close --phase do` found no unique code file for a fact note's claim; the note is left unchanged |
+| `MIXED-NEEDS-SPLIT` | warn | a fact note also states a decision, so `close(do)` will not give it `authority: code` |
 
-The last three are raised only by `ask`, never by `lint`: they are reasons a question gets no answer
-([14](14-ask.md) §2, §6). They are values, not fields, so they follow the additive rule below.
+The `ask` signals are `ROUTE-UNCONFIRMED`…`COMPOSED`; `BATCH-INVALID` is raised by `resolve`, and
+`CODE-UNMATCHED`/`MIXED-NEEDS-SPLIT` by `close(do)`. None is raised by `lint`. They are values, not fields,
+so they follow the additive rule below.
 
 Severity is fixed per signal. A command may omit a signal it does not compute, but may never change its
 severity.
@@ -192,6 +195,11 @@ a `severity` is `akai/2`. A client sends its expected contract on the command li
 | `STORE_INVALID` | `.akai/store.json` exists but is malformed or of an unknown format |
 | `CONTRACT_MISMATCH` | the client and the tool disagree on the contract |
 | `NOT_IMPLEMENTED` | the command exists in the contract but not yet in the tool |
+| `NOT_QUARANTINED` | `quarantine` was asked to clear a trace that is not in the ledger |
+| `FREEZE-MISSING` | `close --phase do` found no freeze record for the feature |
+| `BAD-SHA` | the frozen `sha` does not resolve to a commit; never fall back to `HEAD` |
+| `AOI-MISSING` | `close --phase do` could not find `aoi_mint.py` |
+| `ALREADY-CLOSED` | a different `sha` was frozen while a batch for this feature is pending or applied |
 | `INTERNAL` | anything else; `message` must be self-contained |
 
 ## 11. Why this order

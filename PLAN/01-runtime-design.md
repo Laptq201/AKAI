@@ -1,5 +1,9 @@
 # Project Knowledge Runtime: design
 
+**Status: history, 2026-12-03.** This is the akame-era design, kept as the source of the questions. AKAI
+became a smaller thing: a governed memory (store + JSON contract + lint). Read
+[04-decisions.md](04-decisions.md) and [05-roadmap.md](05-roadmap.md) for what is actually built.
+
 > A living knowledge layer for a software project:
 > evidence → graph → semantic wiki → progressive resolution → constrained LLM operations → human-governed conflict resolution.
 

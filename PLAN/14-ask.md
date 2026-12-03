@@ -1,7 +1,8 @@
 # 14 Ask: three tiers, and only one may call a model
 
-**Status: implemented, 2026-12-02.** This is the read path. The write path (`close`, `resolve`, `freeze`)
-is here only as far as it decides what `ask` may say; `close --phase do` still needs AOI. The rule from [10](10-invariants.md) holds: this file is the
+**Status: implemented, 2026-12-03.** This is the read path. The write path (`close`, `resolve`, `freeze`)
+is here only as far as it decides what `ask` may say; `close --phase do` uses AOI to mint a
+`code:<sha>#path`. The rule from [10](10-invariants.md) holds: this file is the
 logic, `tools/akai/akai.py` is one implementation.
 
 ## 1. The promise, and the one place it can break
@@ -202,7 +203,7 @@ refusal about the question (route), not about a note — that distinction is vis
 ## 7. Close and resolve: the two rules `ask` depends on
 
 `ask` is only as good as the state it reads. These are implemented; `close --phase do` is the one piece that
-still needs AOI, because only AOI can mint `code:<sha>#path` without a model.
+delegates, because only AOI can mint `code:<sha>#path` without a model.
 
 ### 7.1 When a supersession is sufficient
 
@@ -214,7 +215,8 @@ A proposal to supersede note *A* with *B* needs **one** newer piece of evidence 
 
 No contradicting evidence → no proposal. "It feels old" is not evidence, and age alone never supersedes:
 D-20 already made staleness a content comparison, not a clock. `close --phase plan` implements the **trace**
-case; the doc and code cases arrive with `close --phase do` and AOI.
+case; `close --phase do` implements the **code** case through AOI's mint. The doc case stays a
+`DOC-CHANGED` warning: a changed document is a reason to re-read, not a new claim the tool can write.
 
 ### 7.2 Who wins a conflict
 
@@ -236,14 +238,17 @@ winner `supersedes: [<loser>]`. Nothing is deleted, and the losing note stays re
 | Command | Writes | Human? |
 |---|---|---|
 | `close --phase plan` | `.akai/proposed/<date>_plan/` — a batch, never `notes/` | no |
+| `close --phase do --feature <name>` | `.akai/proposed/<date>_<feature>/` — one `add_source` per fact, at the frozen sha | no |
 | `resolve --batch <dir> [--activate]` | applies all or none, then moves the dir to `.akai/applied/` | **yes** |
 | `resolve --approve <id>` | `unverified → active` | **yes** |
 | `resolve --keep <id> --why …` | the loser becomes `superseded` | **yes** |
 | `freeze --feature <name>` | one line in `.akai/freezes.jsonl` | **yes** |
 
 `close` is idempotent by construction: a trace already cited by any note is skipped, so running it twice
-proposes nothing the second time. A batch is validated in full before any file is written; a half-applied
-batch is the one state the store must never reach ([13](13-formats.md) §7).
+proposes nothing the second time. `close(do)` is idempotent on the freeze: a pending batch for the same
+`(date, feature, sha)` is returned, not rebuilt, and a new sha while a batch is pending is `ALREADY-CLOSED`.
+A batch is validated in full before any file is written; a half-applied batch is the one state the store
+must never reach ([13](13-formats.md) §7).
 
 ## 8. Token accounting
 

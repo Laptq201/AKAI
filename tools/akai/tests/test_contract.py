@@ -19,6 +19,7 @@ AKAI = HERE.parent / "akai.py"
 ROOT = HERE.parents[2]                          # .../AKAI
 FIXTURES = HERE / "fixtures/repo"
 PLAN = ROOT / "PLAN"
+AOI_MINT = ROOT.parent / "AOI/skills/aoi/scripts/aoi_mint.py"
 EXIT = {"ok": 0, "warn": 1, "block": 2, "error": 3}
 
 spec = importlib.util.spec_from_file_location("akai_tool", AKAI)
@@ -465,6 +466,8 @@ class TestWritePath(unittest.TestCase):
             json.dumps({"v": 1, "id": "trc_ccccdddd", "ts": "2026-12-02T09:01:00Z",
                         "actor": "t", "role": "human", "text": "ok", "text_state": "live"}),
         ]) + "\n")
+        (self.root / "src").mkdir()
+        (self.root / "src/config.py").write_text("RETRY = 3  # exponential backoff\n")
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "config", "user.name", "t"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
@@ -519,7 +522,9 @@ class TestWritePath(unittest.TestCase):
         self.run_at("close", "--phase", "plan")
         b = self.batch()
         self.run_at("resolve", "--batch", str(b), "--activate")
-        text = (self.root / "notes/note_2026-12-02_search-engine.md").read_text()
+        found = [p for p in (self.root / "notes").glob("*search-engine*.md")]
+        self.assertTrue(found, "close wrote no note for search.engine")
+        text = found[0].read_text()
         self.assertIn("state: unverified", text, "authority: chat may not be active")
 
     def test_batch_is_all_or_nothing(self):
@@ -577,9 +582,65 @@ class TestWritePath(unittest.TestCase):
         self.assertEqual((code, env["verdict"]), (2, "block"))
         self.assertIn("BAD-STATE", env["caveats"][0])
 
+    def test_close_do_needs_a_freeze(self):
+        code, env = self.run_at("close", "--phase", "do", "--feature", "deploy")
+        self.assertEqual((code, env["error"]["code"]), (3, "FREEZE-MISSING"))
+
     def test_close_do_needs_aoi(self):
-        code, env = self.run_at("close", "--phase", "do")
-        self.assertEqual((code, env["error"]["code"]), (3, "NOT_IMPLEMENTED"))
+        self.run_at("freeze", "--feature", "deploy")
+        code, env = self.run_at("close", "--phase", "do", "--feature", "deploy",
+                                "--aoi", "/nonexistent/aoi_mint.py")
+        self.assertEqual((code, env["error"]["code"]), (3, "AOI-MISSING"))
+
+    def test_close_do_mints_a_code_citation_and_leaves_decisions_alone(self):
+        self.run_at("freeze", "--feature", "deploy")
+        sha = json.loads((self.root / ".akai/freezes.jsonl").read_text().splitlines()[-1])["sha"]
+        code, env = self.run_at("close", "--phase", "do", "--feature", "deploy",
+                                "--aoi", str(AOI_MINT))
+        self.assertEqual((code, env["verdict"]), (0, "ok"), env)
+        b = sorted((self.root / ".akai/proposed").glob("*_deploy"))[-1]
+        batch = json.loads((b / "batch.json").read_text())
+        self.assertEqual((batch["phase"], batch["feature"], batch["sha"]), ("do", "deploy", sha))
+        ids = [n["id"] for n in batch["notes"]]
+        self.assertIn("note_11-retry", ids)
+        self.assertNotIn("note_10-deploy", ids, "a decision keeps authority: human")
+        proposed = (b / "note_11-retry.md.proposed").read_text()
+        self.assertIn(f"code:{sha}#src/config.py", proposed)
+        self.assertIn("authority: code", proposed)
+        self.assertIn(f"verified_by: aoi@{sha}", proposed)
+        # close never writes notes/
+        self.assertIn("authority: human", (self.root / "notes/note_11-retry.md").read_text())
+
+    def test_close_do_batch_applies_and_changes_the_note(self):
+        self.run_at("freeze", "--feature", "deploy")
+        sha = json.loads((self.root / ".akai/freezes.jsonl").read_text().splitlines()[-1])["sha"]
+        self.run_at("close", "--phase", "do", "--feature", "deploy", "--aoi", str(AOI_MINT))
+        b = sorted((self.root / ".akai/proposed").glob("*_deploy"))[-1]
+        code, _ = self.run_at("resolve", "--batch", str(b))
+        self.assertEqual(code, 0)
+        text = (self.root / "notes/note_11-retry.md").read_text()
+        self.assertIn("authority: code", text)
+        self.assertIn(f"verified_by: aoi@{sha}", text)
+        self.assertIn(f"code:{sha}#src/config.py", text)
+        self.assertIn(f"last_verified: {akai.today()}", text)
+
+    def test_close_do_is_idempotent(self):
+        self.run_at("freeze", "--feature", "deploy")
+        first = self.run_at("close", "--phase", "do", "--feature", "deploy", "--aoi", str(AOI_MINT))
+        second = self.run_at("close", "--phase", "do", "--feature", "deploy", "--aoi", str(AOI_MINT))
+        self.assertEqual((first[0], second[0]), (0, 0))
+        self.assertIn("already waiting", json.dumps(second[1]["next_actions"]))
+
+    def test_close_do_refuses_a_mixed_claim(self):
+        p = self.root / "notes/note_11-retry.md"
+        p.write_text(p.read_text().replace("CI retry 3 lần.", "CI retry 3 lần, vì 2 lần không đủ."))
+        self.run_at("freeze", "--feature", "deploy")
+        code, env = self.run_at("close", "--phase", "do", "--feature", "deploy",
+                                "--aoi", str(AOI_MINT))
+        self.assertEqual((code, env["verdict"]), (1, "warn"))
+        self.assertTrue(any(c.startswith("MIXED-NEEDS-SPLIT") for c in env["caveats"]))
+        self.assertFalse(list((self.root / ".akai/proposed").glob("*_deploy")),
+                         "a mixed note produces no batch")
 
     def test_tier1_context_then_check(self):
         code, env = self.run_at("ask", "tại sao retry 3 lần?", "--context")

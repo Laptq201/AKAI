@@ -42,6 +42,7 @@ and proves nothing; a stray `.akai/` without this file proves nothing either.
   "traces": ".akai/traces",
   "freezes": ".akai/freezes.jsonl",
   "aliases": ".akai/aliases.jsonl",
+  "aoi": { "mint": "../AOI/skills/aoi/scripts/aoi_mint.py" },
   "created_at": "2026-12-01T09:00:00Z"
 }
 ```
@@ -55,6 +56,7 @@ and proves nothing; a stray `.akai/` without this file proves nothing either.
 | `traces` | path | yes | the trace root |
 | `freezes` | path | no | default `.akai/freezes.jsonl` |
 | `aliases` | path | no | default `.akai/aliases.jsonl`; the route table ([14](14-ask.md) §3) |
+| `aoi` | object | no | `{"mint": "<path>"}`; how `close --phase do` reaches AOI. Default: a sibling `AOI/skills/aoi/scripts/aoi_mint.py` |
 | `created_at` | timestamp | no | when the store was created |
 
 **Discovery** works like `git`: from the working directory, walk upward and stop at the first directory that
@@ -327,15 +329,15 @@ fallback to `HEAD`.
 ```json
 {
   "format": 1,
-  "phase": "plan",
-  "feature": "plan",
-  "sha": null,
+  "phase": "do",
+  "feature": "deploy",
+  "sha": "a1b2c3d",
   "created_at": "2026-12-10T17:41:00Z",
   "by": "tqlap",
   "notes": [
     { "id": "note_retry_policy", "file": "note_retry_policy.md.proposed",
-      "action": "add_source", "sources_added": ["code:a1b2c3d#src/config.py"] },
-    { "id": "conflict_01", "file": "conflict_01.md.proposed", "action": "new" }
+      "action": "add_source", "sources_added": ["code:a1b2c3d#src/config.py"],
+      "authority": "code", "verified_by": "aoi@a1b2c3d", "last_verified": "2026-12-10" }
   ]
 }
 ```
@@ -347,6 +349,7 @@ fallback to `HEAD`.
 | `feature`, `sha` | `do`: must match a freeze record. `plan`: `"plan"` and `null` |
 | `by` | who ran `close`; informational |
 | `notes[].action` | `add_source` · `supersede` · `new`. `split` is reserved: `resolve` refuses it until it is implemented |
+| `notes[].authority`, `verified_by`, `last_verified` | optional, `do` only: `resolve` copies them onto the note when it applies `add_source`. A plain source addition omits them |
 | `notes[].file` | a path inside the batch directory |
 
 Each `.md.proposed` file is a **complete, valid note** (same frontmatter rules as §3). `resolve --batch`

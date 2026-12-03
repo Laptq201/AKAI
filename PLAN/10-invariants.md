@@ -70,6 +70,8 @@ is a refusal, not a tool failure (exit 2, not 3).
 | `BATCH-INVALID` | block | `resolve --batch` refused: a proposed note is malformed, escapes the batch, or would half-apply | human fixes the batch | no |
 | `RECOMMEND` | info | `resolve --key` picked a winner by authority, date, sources, verification | none; the human still runs `--keep` | yes |
 | `DECIDED` | info | `resolve --keep` applied a human decision | none; it is the record of the decision | n/a |
+| `CODE-UNMATCHED` | info | `close --phase do` found no unique code file for a fact note's claim | improve the claim, or cite a doc instead | no |
+| `MIXED-NEEDS-SPLIT` | warn | a fact note also states a decision, so `close(do)` will not give it `authority: code` | split it at `close --phase plan` | no |
 
 ## 3. State machine
 
@@ -82,7 +84,7 @@ unverified ──verify──► active ──supersede──► superseded ─�
 ```
 
 A claim whose only source is a conversation (`authority: chat`) cannot be `active` (`BAD-STATE`). It stays
-`unverified` until P1 adds a state that `ask` can serve with a caveat.
+`unverified`; v1 has no `believed` state to serve it with a caveat ([13](13-formats.md) §9).
 
 Rules:
 

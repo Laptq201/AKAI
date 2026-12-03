@@ -1,5 +1,9 @@
 # akame today
 
+**Status: history, 2026-12-03.** akame is no longer the system AKAI is building. This file is the evidence
+for the problems that started the pivot; the numbers were checked on 2026-11-19 and are not maintained.
+Read [04-decisions.md](04-decisions.md) for what replaced them.
+
 What akame is, where its knowledge comes from, and what is wrong with it. Every number here was checked
 in the repo on 2026-11-19; the command or file is given so it can be checked again.
 

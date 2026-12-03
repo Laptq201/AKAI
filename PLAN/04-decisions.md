@@ -1,32 +1,36 @@
-# Open decisions
+# Decisions
 
 Nothing in the codebase changes until the decisions a phase depends on are marked **decided** here. Each
 entry gives the question, the options, a recommendation, and the phase it blocks
 ([05-roadmap.md](05-roadmap.md)). The owner of every decision is the user.
 
+**The live decisions are D-20…D-27.** D-01…D-19 were written for the akame-era design; most were answered
+by the pivot to AKAI or overtaken by a later decision. They are kept as history, and the Status column says
+which.
+
 ## Summary
 
 | ID | Question | Recommendation | Blocks | Status |
 |---|---|---|---|---|
-| D-01 | Where does the runtime live? | Its own repo; akame consumes it | 1 | open |
-| D-02 | How do H/A/C/R/D map to origin and authority? | Mapping in 03-mapping §F, plus an `observed` origin | 1 | open |
-| D-03 | Which node types and relations are in V1? | Design's list + fixes + Topic, Incident, Runbook, External | 1 | open |
-| D-04 | Where do conflicts live? | One `conflicts.tsv` plus a decisions log; docs generated | 2 | open |
-| D-05 | What triggers an update? | Session start first; CI trigger later | 3 | open |
-| D-06 | Do valid operations apply directly, or through an MR? | Through an MR, always | 1 | open |
-| D-07 | Which tracker? | GitLab MRs and issues | 6 | open |
-| D-08 | Which repos and languages are CodeEntity, at what granularity? | Infra + backend first; file/module/API level | 4 | open |
-| D-09 | Wiki vs `docs/`? | `docs/` becomes the wiki | 5 | open |
-| D-10 | Who defines Goals? | The user, as a short list | 6 | open |
-| D-11 | Is live system state evidence? | Yes, origin `observed`, never cached as truth | 3 | open |
-| D-12 | Is the self-improve memory part of the runtime? | No: stays in the harness | none | open |
-| D-13 | How are inferred operations and small models handled? | Separate status; no auto-apply; models later | 5, 10 | open |
-| D-14 | Are the named inspirations real? | Research before relying on them | 4, 5, 8 | open |
-| D-15 | Storage format? | TSV + JSONL in V1; SQLite only when needed | 1 | amended by D-22 |
-| D-16 | How is knowledge retired, and how large may it grow? | Retire rules in lint; archive, never delete | 7 | open |
-| D-17 | What happens to the 98 `R` facts? | Re-derive by parser; the rest stay unverified | 4 | open |
-| D-18 | Who may change the schema and the validator? | Validator and schema are guardrails | 1 | open |
-| D-19 | Which WorkItem types? | Feature and Bug only; decide where ops/chore work goes | 1 | partly decided |
+| D-01 | Where does the runtime live? | Its own repo; akame consumes it | 1 | decided: `AKAI/` is its own repo |
+| D-02 | How do H/A/C/R/D map to origin and authority? | Mapping in 03-mapping §F, plus an `observed` origin | 1 | superseded by D-22 (the `authority` enum in 13 §3) |
+| D-03 | Which node types and relations are in V1? | Design's list + fixes + Topic, Incident, Runbook, External | 1 | superseded by D-22/D-24 (notes, not a node graph) |
+| D-04 | Where do conflicts live? | One `conflicts.tsv` plus a decisions log; docs generated | 2 | superseded by D-22 (two `active` notes on one `key`) |
+| D-05 | What triggers an update? | Session start first; CI trigger later | 3 | superseded by D-23 (a phase boundary, not a trigger) |
+| D-06 | Do valid operations apply directly, or through an MR? | Through an MR, always | 1 | decided: `close` proposes, `resolve`/PR commits |
+| D-07 | Which tracker? | GitLab MRs and issues | 6 | deferred: an adapter detail, no tracker in v1 |
+| D-08 | Which repos and languages are CodeEntity, at what granularity? | Infra + backend first; file/module/API level | 4 | superseded by AOI (code entities are AOI's job) |
+| D-09 | Wiki vs `docs/`? | `docs/` becomes the wiki | 5 | superseded by D-22 (notes vs documents) |
+| D-10 | Who defines Goals? | The user, as a short list | 6 | deferred: Goals are not in v1 |
+| D-11 | Is live system state evidence? | Yes, origin `observed`, never cached as truth | 3 | superseded by D-20 (evidence groups) |
+| D-12 | Is the self-improve memory part of the runtime? | No: stays in the harness | none | decided: no |
+| D-13 | How are inferred operations and small models handled? | Separate status; no auto-apply; models later | 5, 10 | superseded by D-27 (three tiers, one model seam) |
+| D-14 | Are the named inspirations real? | Research before relying on them | 4, 5, 8 | superseded by D-21 (donor policy) |
+| D-15 | Storage format? | TSV + JSONL in V1; SQLite only when needed | 1 | amended by D-22 (JSON, not TSV) |
+| D-16 | How is knowledge retired, and how large may it grow? | Retire rules in lint; archive, never delete | 7 | partly decided by D-20a (two-tier expiry) |
+| D-17 | What happens to the 98 `R` facts? | Re-derive by parser; the rest stay unverified | 4 | out of scope: akame-specific |
+| D-18 | Who may change the schema and the validator? | Validator and schema are guardrails | 1 | decided: 10 is the logic, code follows |
+| D-19 | Which WorkItem types? | Feature and Bug only; decide where ops/chore work goes | 1 | deferred: WorkItems are not in v1 |
 | D-20 | Which evidence sources, and how is each versioned? | 4 groups, 2 tracking regimes (git / AKAI-owned); chat thinned at day close, backfilled from AKAI's first session | 3 | decided |
 | D-21 | How are CROW, Jev-Mem and Zero-Mem used? | Ideas only from CROW (AGPL); MIT code may be vendored from Jev-Mem; Zero-Mem ideas only | 3 | decided |
 | D-22 | What is the format between the layers? | **JSON**, one machine format: JSONL traces, JSON contract, Markdown+YAML only for human-facing notes | 1 | decided |
@@ -34,8 +38,9 @@ entry gives the question, the options, a recommendation, and the phase it blocks
 | D-24 | How do you know a repository uses AKAI? | **`.akai/store.json`, discovered upward like `git`**. `notes/` or a stray `.akai/` is not a marker | 2 | decided |
 | D-25 | What happens when a chat turn contains a secret? | **Write it verbatim, hold it as `quarantined`, and let a person resolve it — redact with a visible marker, or keep it on the record** | 3 | decided |
 | D-26 | Is memory shared between people? | **No: memory is personal, notes are shared.** `.akai/traces/` is never committed; a `trace:` citation is personal and is `TRACE-LOCAL` everywhere else | 3 | decided |
+| D-27 | How many answers may a model write? | **Three tiers; only tier 1 may call a model, and it is a two-command seam.** Tier 0 copies a note, tier 2 refuses, and both are byte-identical across machines | 3 | decided |
 
-**Decide first:** D-01, D-02, D-06. They shape the schema, and every later phase depends on it.
+**Live decisions:** D-20…D-27. Everything before them is history or an adapter detail.
 
 ---
 

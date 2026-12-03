@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""akai — governed memory runtime, P0: `lint` only.
+"""akai — governed memory runtime.
 
 Deterministic. No network, no model, stdlib only. Every command prints one JSON
 object on stdout (see PLAN/09-json-contract.md, contract `akai/1`).
 
-    akai lint --notes AKAI/PLAN --docs paper [--json|--text] [--strict]
-    akai version
+    akai lint --notes notes --docs PLAN [--strict] [--text]
+    akai ask "question" [--context|--check FILE]
+    akai close --phase plan
+    akai close --phase do --feature <name> [--aoi <path>]
+    akai resolve --batch DIR [--activate] | --approve ID | --keep ID --why TEXT | --key KEY
+    akai freeze --feature <name>
+    akai quarantine | status | version
 
 Exit codes: 0 ok · 1 warn · 2 block · 3 error · 4 store unavailable.
 """
@@ -14,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,7 +28,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 CONTRACT = "akai/1"
 
 SEVERITY = {
@@ -55,6 +61,9 @@ SEVERITY = {
     "COMPOSE-INVALID": "block",
     "RECOMMEND": "info",
     "DECIDED": "info",
+    # Raised by `close --phase do`: the code cannot confirm the claim, or the note is two claims.
+    "CODE-UNMATCHED": "info",
+    "MIXED-NEEDS-SPLIT": "warn",
 }
 STATES = {"active", "superseded", "archived", "deleted", "unverified"}
 TYPES = {"decision", "fact", "preference", "reference", "proposal", "question"}
@@ -1149,17 +1158,237 @@ def cmd_freeze(args) -> int:
     return 0
 
 
-def cmd_close(args) -> int:
-    if args.phase != "plan":
-        print(json.dumps(fail("close", "NOT_IMPLEMENTED",
-                              "close --phase do needs AOI (code:<sha>#path) and is P4",
-                              "use --phase plan; freeze records the commit meanwhile"),
+# ----------------------------------------------------------------- close --phase do
+# D-23: DO closes once, at a freeze. A decision is left alone; a fact gets a code citation
+# minted by AOI at the frozen commit; a mixed claim is refused rather than guessed.
+DECISION_PHRASES = (" vi ", " because ", " chot ", " quyet dinh", " nen dung", " nen chon",
+                    " chon ", " thay vi")
+FACT_FIELDS = ("format", "id", "key", "type", "state", "valid_from", "created_at", "valid_to",
+               "supersedes", "superseded_by", "authority", "sources", "confidence",
+               "last_verified", "verified_by")
+
+
+def latest_freeze(root: Path, store: dict, feature: str) -> dict | None:
+    """The latest record for a feature wins (13 §6)."""
+    path = root / store.get("freezes", ".akai/freezes.jsonl")
+    if not path.is_file():
+        return None
+    found = None
+    for line in path.read_text().splitlines():
+        try:
+            o = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and o.get("feature") == feature:
+            found = o
+    return found
+
+
+def resolve_commit(root: Path, sha: str) -> str | None:
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", f"{sha}^{{commit}}"],
+                           capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def find_aoi_mint(root: Path, store: dict, explicit: str) -> Path | None:
+    """The seam, not a dependency: any path that runs `aoi_mint.py` works."""
+    if explicit:
+        p = Path(explicit)
+        for c in (p, p / "aoi_mint.py", p / "scripts/aoi_mint.py"):
+            if c.is_file():
+                return c.resolve()
+        return None
+    cands: list[Path] = []
+    aoi = store.get("aoi") or {}
+    if isinstance(aoi, dict) and aoi.get("mint"):
+        cands.append(root / aoi["mint"])
+    env = os.environ.get("AKAI_AOI_MINT")
+    if env:
+        cands.append(Path(env))
+    cands.append(Path(__file__).resolve().parents[3] / "AOI/skills/aoi/scripts/aoi_mint.py")
+    for c in cands:
+        if c.is_file():
+            return c.resolve()
+    return None
+
+
+def aoi_mint(mint: Path, root: Path, sha: str, claim: str, key: str, facts: str) -> dict:
+    cmd = [sys.executable, str(mint), "--root", str(root), "--sha", sha,
+           "--claim", claim, "--key", key]
+    if facts:
+        cmd += ["--facts", facts]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except Exception as e:
+        return {"ok": False, "signal": "MINT-ERROR", "why": f"{type(e).__name__}: {e}"}
+    try:
+        got = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return {"ok": False, "signal": "MINT-ERROR",
+                "why": (r.stderr or r.stdout).strip()[:300] or "aoi mint printed no JSON"}
+    return got if isinstance(got, dict) else {"ok": False, "signal": "MINT-ERROR", "why": "not an object"}
+
+
+def looks_mixed(lead: str) -> bool:
+    """A fact note that also gives a reason is two claims; code may not own the decision half."""
+    text = " " + normalise(lead) + " "
+    return any(p in text for p in DECISION_PHRASES)
+
+
+def close_do(args, root: Path, store: dict, notes_dir: Path) -> int:
+    feature = (args.feature or "").strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", feature) or feature == "plan":
+        print(json.dumps(fail("close", "USAGE", "--phase do needs --feature <name>, and not `plan`",
+                              "akai close --phase do --feature deploy"), ensure_ascii=False))
+        return 3
+    freeze = latest_freeze(root, store, feature)
+    if not freeze:
+        print(json.dumps(fail("close", "FREEZE-MISSING", f"no freeze record for {feature}",
+                              f"akai freeze --feature {feature} first"), ensure_ascii=False))
+        return 3
+    sha = str(freeze.get("sha") or "")
+    if not sha or not resolve_commit(root, sha):
+        print(json.dumps(fail("close", "BAD-SHA",
+                              f"freeze {feature} pins {sha!r}, which does not resolve",
+                              "freeze a commit that exists; never fall back to HEAD"), ensure_ascii=False))
+        return 3
+    mint = find_aoi_mint(root, store, args.aoi)
+    if not mint:
+        print(json.dumps(fail("close", "AOI-MISSING",
+                              "close --phase do needs AOI to mint code citations",
+                              "pass --aoi <path>, set AKAI_AOI_MINT, or add aoi.mint to .akai/store.json"),
                          ensure_ascii=False))
         return 3
+
+    date = today()
+    name = f"{date}_{feature}"
+    batch_dir = root / ".akai/proposed" / name
+    applied = root / ".akai/applied" / name
+    if applied.is_dir():
+        try:
+            old = json.loads((applied / "batch.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            old = {}
+        if old.get("sha") != sha:
+            print(json.dumps(fail("close", "ALREADY-CLOSED",
+                                  f"{feature} was already closed at {old.get('sha')}, not {sha}",
+                                  "freeze a new feature name for a new closure"), ensure_ascii=False))
+            return 3
+        env = envelope("close", verdict="ok",
+                       scope=[{"path": str(applied.relative_to(root)), "kind": "applied", "files": 1}],
+                       summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                                "info": 0, "signals": 0})
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+              else f"akai close --phase do ({CONTRACT}) — {feature} already applied")
+        return 0
+    if batch_dir.is_dir():
+        try:
+            old = json.loads((batch_dir / "batch.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            old = {}
+        if old.get("sha") != sha:
+            print(json.dumps(fail("close", "ALREADY-CLOSED",
+                                  f"{batch_dir.relative_to(root)} is a pending batch for {old.get('sha')}",
+                                  "resolve it before closing a new freeze for this feature"),
+                             ensure_ascii=False))
+            return 3
+        env = envelope("close", verdict="ok",
+                       scope=[{"path": str(batch_dir.relative_to(root)), "kind": "proposed", "files": 1}],
+                       next_actions=[{"command": f"akai resolve --batch {batch_dir.relative_to(root)}",
+                                      "why": "the batch is already waiting for a human"}],
+                       summary={"notes": 0, "docs": 0, "servable": 0, "warn": 0, "block": 0,
+                                "info": 0, "signals": 0})
+        print(json.dumps(env, ensure_ascii=False, indent=2) if not args.text
+              else f"akai close --phase do ({CONTRACT}) — {feature} batch already pending")
+        return 0
+
+    notes = all_notes(notes_dir)
+    entries, written, caveats = [], {}, []
+    for n in sorted(notes, key=lambda x: x["_id"]):
+        if n.get("state") != "active" or n.get("type") != "fact":
+            continue
+        lead = first_paragraph(n.get("body") or "")
+        if not lead:
+            continue
+        if looks_mixed(lead):
+            caveats.append(f"MIXED-NEEDS-SPLIT: {n['_id']} states a fact and a decision; "
+                           "split it before close(do)")
+            continue
+        own_code = {s for s in (n.get("sources") or []) if s.startswith("code:")}
+        if any(s[5:].split("#", 1)[0] == sha for s in own_code):
+            continue
+        got = aoi_mint(mint, root, sha, lead, n.get("key") or "", args.aoi_facts)
+        if not got.get("ok"):
+            caveats.append(f"CODE-UNMATCHED: {n['_id']} — {got.get('why', 'AOI found no unique file')}")
+            continue
+        citation = str(got.get("citation") or "")
+        if not CITE["code"].fullmatch(citation):
+            caveats.append(f"CODE-UNMATCHED: {n['_id']} — AOI returned {citation!r}")
+            continue
+        meta = {k: n.get(k) for k in FACT_FIELDS}
+        meta["sources"] = [s for s in (n.get("sources") or []) if not s.startswith("code:")] + [citation]
+        meta["authority"] = "code"
+        meta["verified_by"] = f"aoi@{sha}"
+        meta["last_verified"] = date
+        meta["state"] = "active"
+        file = f"{n['_id']}.md.proposed"
+        written[n["_id"]] = render_note(meta, n.get("body") or "")
+        entries.append({"id": n["_id"], "file": file, "action": "add_source",
+                        "sources_added": [citation], "authority": "code",
+                        "verified_by": f"aoi@{sha}", "last_verified": date,
+                        "why": f"{got.get('evidence')} at {got.get('path')}:{got.get('line')}"})
+
+    if entries:
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        for e in entries:
+            (batch_dir / e["file"]).write_text(written[e["id"]])
+        (batch_dir / "batch.json").write_text(json.dumps(
+            {"format": 1, "phase": "do", "feature": feature, "sha": sha,
+             "created_at": now(), "by": git_name(root), "notes": entries},
+            ensure_ascii=False, indent=2) + "\n")
+
+    warn = sum(1 for c in caveats if c.startswith("MIXED-NEEDS-SPLIT"))
+    info = sum(1 for c in caveats if c.startswith("CODE-UNMATCHED"))
+    verdict = "warn" if warn else "ok"
+    next_actions = []
+    if entries:
+        next_actions.append({"command": f"akai resolve --batch {batch_dir.relative_to(root)}",
+                             "why": f"{len(entries)} fact(s) verified at {sha}; review the diff, then apply"})
+    if warn:
+        next_actions.append({"command": "split the note at close --phase plan",
+                             "why": "a fact note that also states a decision may not become authority: code"})
+    env = envelope("close", verdict=verdict,
+                   scope=[{"path": str(batch_dir.relative_to(root)) if entries
+                           else str(notes_dir.relative_to(root)),
+                           "kind": "proposed" if entries else "notes",
+                           "files": len(entries) + (1 if entries else 0)}],
+                   caveats=caveats, next_actions=next_actions,
+                   summary={"notes": len(notes), "docs": 0, "servable": 0, "warn": warn,
+                            "block": 0, "info": info, "signals": len(caveats)})
+    if args.text:
+        print(f"akai close --phase do ({CONTRACT}) — {feature} @ {sha} — {len(entries)} proposal(s)")
+        for e in entries:
+            print(f"  verify    {e['id']}  {e['sources_added'][0]}  ({e['why']})")
+        for c in caveats:
+            print(f"  {c}")
+        if entries:
+            print(f"  batch     {batch_dir.relative_to(root)}")
+            print(f"  next      akai resolve --batch {batch_dir.relative_to(root)}")
+    else:
+        print(json.dumps(env, ensure_ascii=False, indent=2))
+    return EXIT[verdict]
+
+
+def cmd_close(args) -> int:
     got = open_store("close", args.root)
     if not got:
         return 3
     root, store, notes_dir = got
+    if args.phase == "do":
+        return close_do(args, root, store, notes_dir)
     notes = all_notes(notes_dir)
     active = {n.get("key"): n for n in notes if n.get("state") == "active" and n.get("key")}
     cited = {s.split(":", 1)[1] for n in notes for s in (n.get("sources") or [])
@@ -1253,6 +1482,20 @@ def apply_batch(root: Path, notes_dir: Path, batch_dir: Path, approve: bool) -> 
             return False, f"{e.get('id')}: id does not match the file name"
         if not n.get("sources"):
             return False, f"{e.get('id')}: no source"
+        if n.get("authority") and n["authority"] not in AUTHORITIES:
+            return False, f"{e.get('id')}: authority {n['authority']!r} is not in the enum"
+        if n.get("authority") == "code" and not n.get("verified_by"):
+            return False, f"{e.get('id')}: authority: code needs verified_by"
+        for s in e.get("sources_added") or []:
+            kind, _, _ = str(s).partition(":")
+            if kind not in SOURCE_KINDS or not CITE[kind].fullmatch(str(s)):
+                return False, f"{e.get('id')}: {s!r} is not a citation"
+            if kind == "code":
+                sha, _, path = str(s)[5:].partition("#")
+                r = subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{sha}:{path}"],
+                                   capture_output=True, text=True, timeout=5)
+                if r.returncode != 0:
+                    return False, f"{e.get('id')}: {s!r} does not resolve at that commit"
         staged.append((e, n, f))
     for e, n, f in staged:
         target = notes_dir / f"{n['id']}.md"
@@ -1271,6 +1514,11 @@ def apply_batch(root: Path, notes_dir: Path, batch_dir: Path, approve: bool) -> 
             old = parse_note(target)
             old["sources"] = sorted({*(old.get("sources") or []),
                                      *(e.get("sources_added") or [])})
+            # A `close(do)` batch also verifies the claim: the proposed note carries the new
+            # authority and the checker. A plain source addition leaves them alone.
+            for field in ("authority", "verified_by", "last_verified"):
+                if n.get(field):
+                    old[field] = n[field]
             target.write_text(render_note(old, old.get("body") or ""))
             continue
         meta = {k: n.get(k) for k in ("format", "id", "key", "type", "state", "valid_from",
@@ -1536,6 +1784,9 @@ def main(argv: list[str]) -> int:
 
     cp = sub.add_parser("close", help="propose notes from traces; never writes notes/")
     cp.add_argument("--phase", choices=["plan", "do"], default="plan")
+    cp.add_argument("--feature", default="", help="--phase do: the freeze record to verify")
+    cp.add_argument("--aoi", default="", help="--phase do: path to aoi_mint.py (or its directory)")
+    cp.add_argument("--aoi-facts", default="", help="--phase do: facts.json for AOI")
     cp.add_argument("--root", default=".")
     cp.add_argument("--text", action="store_true")
 

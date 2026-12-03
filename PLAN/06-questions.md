@@ -1,8 +1,8 @@
 # 06 Open questions: for you to answer
 
-This file collects every open question from the plan and from the `akame recap` discussion, in one place.
-Write your answers under each **Answer:** line, or change the question if it is wrong. After that we return
-to the design, and the pending changes listed in section 3 are applied to files 01 to 05.
+This file collected every open question from the plan and from the `akame recap` discussion in one place.
+It was the working list while the design was open. It is now the record of what was asked; the answers are in
+[04-decisions.md](04-decisions.md).
 
 **Design principle (from you, 2026-11-21):** the system must have a strong architecture that works with
 *whatever* tools a team uses to code: GitHub, GitLab, Jira, Confluence, anything else. A specific tool is a
@@ -13,6 +13,28 @@ Questions are grouped as: A architecture, B the `recap` command, C where things 
 E security, F scope and rollout, G memory state and retrieval (from the Zero-Mem reading, [07-reference-zero-mem.md](07-reference-zero-mem.md)). Where a question comes from an earlier decision, its D-number is given
 ([04-decisions.md](04-decisions.md)).
 
+**Status: historical, 2026-12-03.** Most of these were answered by D-20…D-27, are out of v1 scope, or belong
+to AOI. The file is kept as the record of what was asked, not as a to-do list. The live list is
+[04-decisions.md](04-decisions.md).
+
+| Group | What happened |
+|---|---|
+| A architecture | answered by D-22 (JSON) and D-24 (one store, discovered upward) |
+| B `recap` | replaced by `close` + `ask` (D-23, D-27); there is no `recap` command |
+| C where things live | answered by D-24 (store marker) and D-26 (personal traces) |
+| D knowledge model | answered by D-22 (notes vs documents) and D-27 (three tiers) |
+| E security | answered by D-25 (hold the turn, never drop it silently) |
+| F scope | narrowed to P0–P7 in [05-roadmap.md](05-roadmap.md) |
+| G memory and retrieval | G1–G3 answered by D-20a/D-23; G4 is AOI's job; G5 is deferred |
+
+**Still open, and product rather than code:**
+
+1. A trace ledger for a second author (D-26 defers it until the notes repo has one).
+2. `evidence[]` in the envelope, or quote the trace directly (14 §10 defers it).
+3. Who splits a **mixed** note into a decision and a fact (D-23 names the split; `close(do)` refuses with
+   `MIXED-NEEDS-SPLIT` rather than guess the prose).
+4. `ext:` group-4 sources: when a real external source exists.
+
 ---
 
 ## 1. What the plan contains today
@@ -20,12 +42,12 @@ E security, F scope and rollout, G memory state and retrieval (from the Zero-Mem
 | File | What it is | State |
 |---|---|---|
 | [README.md](README.md) | Index, rules, glossary | Current |
-| [01-runtime-design.md](01-runtime-design.md) | `new.txt` in English, plus a worked example in §19 (my addition, not requested) | WorkItem narrowed to Feature and Bug. §8 and §19 still assume events trigger updates |
-| [02-akame-today.md](02-akame-today.md) | What akame is, with evidence and four problems | Current |
-| [03-mapping.md](03-mapping.md) | How akame and the runtime connect | Partly outdated: assumes GitLab and a session-start trigger |
-| [04-decisions.md](04-decisions.md) | 19 decisions D-01 to D-19, all open except part of D-19 | Partly outdated, see section 3 |
-| [05-roadmap.md](05-roadmap.md) | Phases 0 to 10 | Partly outdated: phase 3 is an event observer |
-| 06-questions.md | This file | New |
+| [01-runtime-design.md](01-runtime-design.md) | `new.txt` in English, plus a worked example in §19 | History: the pivot replaced the graph, tracker and wiki with notes and citations |
+| [02-akame-today.md](02-akame-today.md) | What akame is, with evidence and four problems | History: the evidence for the pivot |
+| [03-mapping.md](03-mapping.md) | How akame and the runtime connect | History |
+| [04-decisions.md](04-decisions.md) | 27 decisions, D-01 to D-27; the live set is D-20…D-27 | Current |
+| [05-roadmap.md](05-roadmap.md) | P0 to P7: what is built, next, and out of scope | Current |
+| 06-questions.md | This file | History |
 
 ## 2. Decided so far
 
@@ -42,9 +64,10 @@ E security, F scope and rollout, G memory state and retrieval (from the Zero-Mem
 | P-9 | WorkItem types: Feature and Bug only | You (D-19, part) |
 | P-10 | The trigger is the developer, not events (settles D-05) | Follows from P-2 |
 
-## 3. Plan changes waiting for your answers
+## 3. Plan changes that were waiting for answers
 
-Not applied yet.
+Superseded: none of these was applied, and the pivot replaced the assumptions behind them. They are kept to
+show what the answers would have changed.
 
 | File | Change |
 |---|---|
